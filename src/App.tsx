@@ -1,10 +1,10 @@
-import { Archive, ArrowDownToLine, ArrowLeft, ArrowRight, House, MonitorUp, Grid2X2, LoaderCircle, Moon, PackagePlus, Search, Settings2, Sun, X } from 'lucide-react'
+import { Archive, ArrowDownToLine, ArrowLeft, ArrowRight, House, MonitorUp, LoaderCircle, Moon, PackagePlus, Search, Settings2, Sun, X } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { GameCard } from './components/Storefront.tsx'
 import { Downloads, GameDetail, Preferences } from './components/Panels.tsx'
 import { useController } from './hooks/use-controller.ts'
 import { useAudio } from './hooks/use-audio.ts'
-import { Home } from './components/Home.tsx'
+import { Home, readSearchTags, searchTagStorage } from './components/Home.tsx'
 import { Addons } from './components/Addons.tsx'
 import { ArchiveFiles } from './components/ArchiveFiles.tsx'
 import { StartupIntro } from './components/StartupIntro.tsx'
@@ -12,9 +12,12 @@ import { Brand, isActiveJob } from './components/Ui.tsx'
 import { isAndroid, setSecondDisplay } from './platform/android.ts'
 import { InternetArchiveService } from './services/internet-archive.ts'
 import { activeCollections, readAddons, writeAddons, type AddonSettings } from './services/addons.ts'
-import { defaults, systems, type ArchiveItem, type ArchiveResult, type AudioSettings, type DownloadJob, type Game, type Settings, type System } from './types.ts'
+import { defaults, systems, type ArchiveItem, type ArchiveResult, type AudioSettings, type DownloadJob, type Game, type Settings } from './types.ts'
+import { aliases, normalize } from './services/names.ts'
 
 const archive = new InternetArchiveService()
+const systemForTag = (tag:string | undefined) => tag ? systems.find(system =>
+  normalize(system) === normalize(tag) || aliases[system].includes(normalize(tag))) : undefined
 const getSettings = (): Settings => {
   if (window.cartridge) return defaults
   try { return {...defaults,...JSON.parse(localStorage.getItem('cartridge-preferences') ?? '{}')} }
@@ -30,7 +33,9 @@ export default function App() {
   const [filesLoading,setFilesLoading] = useState(false)
   const [addonSettings,setAddonSettings] = useState(readAddons)
   const [intro,setIntro] = useState(() => !matchMedia('(prefers-reduced-motion: reduce)').matches)
-  const [system,setSystem] = useState<System>()
+  const [tags,setTags] = useState(readSearchTags)
+  const [tag,setTag] = useState<string>()
+  const system = systemForTag(tag)
   const [query,setQuery] = useState('')
   const [page,setPage] = useState(1)
   const [result,setResult] = useState<ArchiveResult>()
@@ -43,8 +48,11 @@ export default function App() {
   const [dual,setDual] = useState(Boolean(window.cartridgeSecondDisplay))
   const [jobs,setJobs] = useState<DownloadJob[]>([])
   const search = useRef<HTMLInputElement>(null)
-  const isArchive = view === 'archive' || (view === 'home' && (query.trim().length > 0 || !!system))
+  const isArchive = view === 'archive' || (view === 'home' && (query.trim().length > 0 || !!tag))
   const gameSearch = isArchive && archiveMode === 'games'
+  const activeTag = /^https:\/\//i.test(query.trim()) ? undefined : tag
+  const fileQuery = [activeTag,query].filter(Boolean).join(' ')
+  const gameQuery = [system ? undefined : activeTag,query].filter(Boolean).join(' ')
   const hasSearchSources = addonSettings.archiveEnabled || addonSettings.installed.some(entry => entry.enabled)
   const close = useCallback(() => setPanel(undefined), [])
   const finishIntro = useCallback(() => setIntro(false), [])
@@ -53,9 +61,9 @@ export default function App() {
     else if (panel) close()
     else if (isArchive && archiveMode === 'files' && archiveItem) setArchiveItem(undefined)
     else if (query) {setQuery('');setPage(1)}
-    else if (system) setSystem(undefined)
+    else if (tag) {setTag(undefined);setPage(1)}
     else if (view !== 'home') {setView('home');setPage(1)}
-  }, [intro,finishIntro,panel,isArchive,archiveMode,archiveItem,query,system,view,close])
+  }, [intro,finishIntro,panel,isArchive,archiveMode,archiveItem,query,tag,view,close])
   const menu = useCallback(() => {
     if (intro) finishIntro()
     else setPanel(current => current === 'settings' ? undefined : 'settings')
@@ -96,7 +104,7 @@ export default function App() {
     setResult(undefined)
     setSearchError('')
     const timer = setTimeout(() => {
-      const input = {query,system,page,general:addonSettings.archiveEnabled,collections:activeCollections(addonSettings)}
+      const input = {query:gameQuery,system:activeTag ? system : undefined,page,general:addonSettings.archiveEnabled,collections:activeCollections(addonSettings)}
       const progress = (value:ArchiveResult) => {if (!controller.signal.aborted) setResult(value)}
       const request = window.cartridge ? window.cartridge.search(input,progress) : archive.search(input,controller.signal,progress)
       void request.then(value => {if (!controller.signal.aborted) setResult(value)}).catch(() => {
@@ -104,16 +112,16 @@ export default function App() {
       }).finally(() => {if (!controller.signal.aborted) setLoading(false)})
     }, 160)
     return () => {clearTimeout(timer);controller.abort()}
-  }, [gameSearch,query,system,page,retry,addonSettings])
+  }, [gameSearch,gameQuery,activeTag,system,page,retry,addonSettings])
   const save = async (value:Settings, key?:string) => {
     if (window.cartridge) setSettings(await window.cartridge.saveSettings(value,key))
     else {localStorage.setItem('cartridge-preferences',JSON.stringify(value));setSettings(value)}
   }
   const open = (selected:Game) => {setGame(selected);setPreview(selected);setPanel('game')}
-  const navigate = (target: typeof view, selected?:System) => {
-    setView(target);setQuery('');setSystem(selected);setPage(1);setPreview(undefined)
+  const navigate = (target: typeof view, selected?:string) => {
+    setView(target);setQuery('');setTag(selected);setPage(1);setPreview(undefined)
     setArchiveItem(undefined)
-    setArchiveMode(selected ? 'games' : 'files')
+    setArchiveMode(systemForTag(selected) ? 'games' : 'files')
     window.scrollTo({top:0})
   }
   const changeQuery = (value:string) => {
@@ -122,6 +130,7 @@ export default function App() {
     setQuery(value);setPage(1)
   }
   const saveAddons = (value:AddonSettings) => {writeAddons(value);setAddonSettings(value)}
+  const saveTags = (value:string[]) => {localStorage.setItem(searchTagStorage,JSON.stringify(value));setTags(value)}
   const activeJobs = jobs.filter(isActiveJob).length
   return <>
     {intro && <StartupIntro close={finishIntro}/>}
@@ -164,31 +173,32 @@ export default function App() {
           <button aria-current={view === 'addons' ? 'page' : undefined} onClick={() => navigate('addons')}><PackagePlus aria-hidden />Add-ons</button>
         </nav>
         {isArchive && <div className="filters" role="group" aria-label="Archive search mode">
-          <button aria-pressed={archiveMode === 'files'} onClick={() => {setArchiveMode('files');setSystem(undefined);setPage(1)}}>Files</button>
+          <button aria-pressed={archiveMode === 'files'} onClick={() => {setArchiveMode('files');setPage(1)}}>Files</button>
           <button aria-pressed={archiveMode === 'games'} onClick={() => {setArchiveMode('games');setArchiveItem(undefined);setPage(1)}}>Games</button>
         </div>}
-        {gameSearch && <div className="filters" role="group" aria-label="Filter by system">
-          <button aria-pressed={!system} onClick={() => {setSystem(undefined);setPage(1)}}><Grid2X2 aria-hidden />All systems</button>
-          {systems.map(entry => <button aria-pressed={system === entry} key={entry}
-            onClick={() => {setSystem(entry);setPage(1)}}>{entry}</button>)}
+        {isArchive && tags.length > 0 && !/^https:\/\//i.test(query.trim()) && <div className="filters" role="group" aria-label="Filter by search tag">
+          <button aria-pressed={!tag} onClick={() => {setTag(undefined);setArchiveItem(undefined);setPage(1)}}>All results</button>
+          {tags.map(entry => <button aria-pressed={tag === entry} key={entry}
+            onClick={() => {setTag(tag === entry ? undefined : entry);setArchiveItem(undefined);setPage(1)}}>{entry}</button>)}
         </div>}
       </div>
 
-      {view === 'home' && !isArchive && <Home browse={selected => navigate('archive',selected)}
+      {view === 'home' && !isArchive && <Home browse={selected => navigate('archive',selected)} tags={tags} saveTags={saveTags}
         downloads={() => setPanel('downloads')} jobs={jobs}/>}
       {view === 'addons' && <Addons settings={addonSettings} save={saveAddons}/>}
 
-      {isArchive && !gameSearch && <ArchiveFiles key={query.trim()} query={query} enabled={addonSettings.archiveEnabled}
+      {isArchive && !gameSearch && <ArchiveFiles key={fileQuery.trim()} query={fileQuery} enabled={addonSettings.archiveEnabled}
         item={archiveItem} selectItem={setArchiveItem}
-        progress={setFilesLoading} hasFolder={!!settings.directory} configure={() => setPanel('settings')} queued={() => setPanel('downloads')}/>}
+        progress={setFilesLoading} hasFolder={!!settings.directory || settings.askDownloadFolder === true}
+        configure={() => setPanel('settings')} queued={() => setPanel('downloads')}/>}
       {gameSearch && <section className="results">
         <header className="results-heading">
           <div>
             {(query.trim() || system) && <p className="eyebrow">Internet Archive</p>}
-            <h1 className="view-title">{query.trim() ? '“' + query.trim() + '”' : system ? system + ' games' : 'Internet Archive'}</h1>
+            <h1 className="view-title">{query.trim() ? '“' + query.trim() + '”' : activeTag ?? 'Internet Archive'}</h1>
           </div>
           {!loading && !!result?.games.length && <p className="results-count">
-            {result.games.length} {result.games.length === 1 ? 'result' : 'results'} on this page
+            Games {(page-1)*result.pageSize+1}–{(page-1)*result.pageSize+result.games.length}
           </p>}
         </header>
         <section className="result-group" aria-label="Internet Archive results">
@@ -199,24 +209,26 @@ export default function App() {
           </div>}
           {result && <>
             {result.games.length > 0 ? <div className="results-grid">
-              {result.games.map(entry => <GameCard key={entry.id} game={entry} open={open} preview={highlight}/>)}
+              {result.games.map(entry => <GameCard key={entry.id} game={entry} open={open} preview={highlight}
+                artworkEnabled={addonSettings.artworkEnabled !== false}/>)}
             </div> : !loading && (hasSearchSources
-              ? <p className="feedback">{query.trim() ? 'No matching ROM files on this page.' : 'No supported ROM files on this page.'}</p>
+              ? <p className="feedback">{query.trim() ? 'No matching games found.' : 'No supported games found.'}</p>
               : <div className="feedback">Enable a source to search by game title.
                   <button className="soft-button" onClick={() => navigate('addons')}>Open Add-ons</button>
                 </div>)}
             {!loading && result.unavailable > 0 && <p className="results-count">{result.unavailable} item listings could not be opened</p>}
-            {!loading && (page > 1 || page * result.pageSize < result.totalItems) && <div className="pagination">
-              <button className="soft-button" disabled={page === 1} onClick={() => setPage(value => value-1)}><ArrowLeft aria-hidden />Previous</button>
-              <span>Page {page}</span>
-              <button className="soft-button" disabled={page * result.pageSize >= result.totalItems}
-                onClick={() => setPage(value => value+1)}>Next <ArrowRight aria-hidden /></button>
-            </div>}
           </>}
+          {!loading && (page > 1 || result?.hasNext) && <div className="pagination" aria-label="Game pages">
+            <button className="soft-button" disabled={page === 1} onClick={() => {setPage(value => value-1);window.scrollTo({top:0})}}><ArrowLeft aria-hidden />Previous</button>
+            <span>Page {page}</span>
+            <button className="soft-button" disabled={!result?.hasNext || !!searchError}
+              onClick={() => {setPage(value => value+1);window.scrollTo({top:0})}}>Next <ArrowRight aria-hidden /></button>
+          </div>}
         </section>
       </section>}
     </main>
     {panel === 'game' && game && <GameDetail key={game.id} game={game} settings={settings} close={close}
+      artworkEnabled={addonSettings.artworkEnabled !== false}
       configure={() => setPanel('settings')} queued={() => setPanel('downloads')}/>}
     {panel === 'settings' && <Preferences value={settings} close={close} save={save} previewAudio={setAudioDraft}/>}
     {panel === 'downloads' && <Downloads jobs={jobs} close={close} settings={() => setPanel('settings')}/>}

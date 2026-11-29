@@ -58,7 +58,7 @@ final class Storage {
         if (closed || cancelled.contains(id) || Thread.currentThread().isInterrupted()) throw new IOException("Download cancelled.");
     }
 
-    void download(JSONObject input, URL url, Uri tree, boolean archive) throws Exception {
+    void download(JSONObject input, URL url, Uri tree, boolean archive, boolean customFolder) throws Exception {
         String id = input.getString("id");
         if (!id.equals(UUID.fromString(id).toString())) throw new IOException("Invalid download ID.");
         String folder = archive ? "archive" : input.getString("folder");
@@ -76,8 +76,11 @@ final class Storage {
             downloadFile(id, url, staged, validator, expected, archive);
             check(id);
             Uri root = DocumentsContract.buildDocumentUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree));
-            Uri console = findChild(tree, root, folder);
-            if (console == null) console = create(root, DIRECTORY, folder);
+            Uri console = root;
+            if (!customFolder) {
+                console = findChild(tree, root, folder);
+                if (console == null) console = create(root, DIRECTORY, folder);
+            }
             String extension = extension(name);
             if (input.optBoolean("extract") && (extension.equals("zip") || extension.equals("7z"))) {
                 progress(id, "extracting", -1, -1);

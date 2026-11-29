@@ -606,27 +606,10 @@ svg.lucide {
   transform: rotate(-8deg);
 }
 .shop-mark-tile svg { width: 52%; height: 52%; }
-.home-systems, .home-jobs { display: grid; gap: var(--space-3); }
-.home-systems { grid-template-columns: repeat(4,minmax(0,1fr)); }
+.home-jobs { display: grid; gap: var(--space-3); }
 .home-jobs { grid-template-columns: repeat(auto-fit,minmax(min(100%,200px),1fr)); }
 .home-jobs button { text-align: start; }
-.home-system {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  min-width: 0;
-  min-height: 68px;
-  padding: var(--space-2);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-card);
-  background: var(--surface);
-  box-shadow: inset 0 -2px var(--raised);
-  text-align: start;
-}
-.home-system:hover, .home-jobs button:hover { background: var(--raised); }
-.home-system-copy { display: grid; min-width: 0; flex: 1; }
-.home-system-copy strong { overflow-wrap: anywhere; }
-.home-system-copy > span { color: var(--muted); font-size: var(--label-size); }
+.home-jobs button:hover { background: var(--raised); }
 .second-idle { display: grid; place-content: center; justify-items: center; gap: var(--space-4); text-align: center; min-height: 0; }
 .second-idle:has(.second-job) { place-content: center stretch; }
 .second-idle .second-job > .eyebrow { color: var(--orange-ink); }
@@ -661,7 +644,6 @@ svg.lucide {
 @keyframes startup-fade { 0%,78% { opacity: 1; } 100% { opacity: 0; } }
 
 @media (max-width: 740px) {
-  .home-systems { grid-template-columns: repeat(2,minmax(0,1fr)); }
   .home-banner { --mark-size: clamp(64px, 21vw, 120px); gap: var(--space-2); }
 }
 @media (max-width: 365px) {
@@ -672,7 +654,6 @@ svg.lucide {
   .home-banner { --mark-size: 96px; padding-block: var(--space-3); }
   .shop-home { gap: var(--space-3); }
   .home-banner-copy { gap: var(--space-2); }
-  .home-system { min-height: 56px; }
 }
 
 
@@ -709,9 +690,6 @@ body, .startup-intro {
 .brand-icon { border-radius: 9px; }
 .brand-icon .rshop-bag { width: 74%; height: 74%; }
 .home-banner { box-shadow: inset 0 3px var(--orange-wash); }
-.home-system { min-height: 64px; }
-.home-system .tile-icon { background: var(--orange-wash); }
-.home-system-copy { font-size: 16px; }
 .addon-page, .addon-form, .addon-list { display: grid; min-width: 0; gap: var(--space-3); }
 .addon-page { max-width: 760px; margin-inline: auto; }
 .addon-tabs { justify-self: start; }
@@ -752,6 +730,5 @@ body, .startup-intro {
   .home-banner .shop-mark { display: inline-grid; grid-column: 2; grid-row: 1 / span 2; }
 }
 @media (max-height: 560px) and (orientation: landscape) {
-  .home-system { min-height: 56px; }
   .addon-page { margin-inline: 0; }
 }

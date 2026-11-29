@@ -47,6 +47,7 @@ public final class NativeBridge {
     private final Map<String, String> links = new ConcurrentHashMap<>();
     private final Storage storage;
     private String pickRequest;
+    private boolean pickDownload;
     private String addonRequest;
     private Uri pendingTree;
     private String pendingName;
@@ -64,11 +65,11 @@ public final class NativeBridge {
             activity.reply(id, true, null);
             return;
         }
-        ("archive".equals(operation) ? archiveIo : io).execute(() -> {
+        ("archive".equals(operation) || "artwork-steam".equals(operation) ? archiveIo : io).execute(() -> {
             try {
                 JSONObject input = new JSONObject(data);
-                if ("pick".equals(operation)) {
-                    beginPick(id);
+                if ("pick".equals(operation) || "pick-download".equals(operation)) {
+                    beginPick(id,"pick-download".equals(operation));
                     return;
                 }
                 if ("pick-addon".equals(operation)) {
@@ -80,6 +81,9 @@ public final class NativeBridge {
                     case "save" -> save(input);
                     case "test" -> torboxTest(input);
                     case "archive" -> archiveJson(input.getString("url"));
+                    case "artwork-key-saved" -> !key("artwork-steam-secret").isEmpty();
+                    case "artwork-key-save" -> saveArtworkKey(input.getString("key"));
+                    case "artwork-steam" -> steamArtwork(input.getString("path"), key("artwork-steam-secret"));
                     case "torbox" -> torbox(input);
                     case "transfer" -> transfer(input);
                     case "transfer-archive" -> transferArchive(input);
@@ -140,9 +144,10 @@ public final class NativeBridge {
         return profile();
     }
 
-    private synchronized void beginPick(String id) throws IOException {
+    private synchronized void beginPick(String id, boolean download) throws IOException {
         if (pickRequest != null) throw new IOException("A folder picker is already open.");
         pickRequest = id;
+        pickDownload = download;
         activity.pickFolder(id);
     }
 
@@ -172,7 +177,9 @@ public final class NativeBridge {
 
     synchronized void finishPick(Uri tree, int flags, Exception exception) {
         String request = pickRequest;
+        boolean download = pickDownload;
         pickRequest = null;
+        pickDownload = false;
         if (request == null) return;
         if (exception != null) { activity.reply(request, null, "Android folder selection is unavailable."); return; }
         if (tree == null) { activity.reply(request, null, null); return; }
@@ -180,6 +187,10 @@ public final class NativeBridge {
             int granted = flags & (Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
             if ((granted & Intent.FLAG_GRANT_WRITE_URI_PERMISSION) == 0) throw new IOException();
             activity.getContentResolver().takePersistableUriPermission(tree, granted);
+            if (download) {
+                activity.reply(request, tree.toString(), null);
+                return;
+            }
             pendingTree = tree;
             pendingName = DocumentsContract.getTreeDocumentId(tree);
             activity.reply(request, pendingName, null);
@@ -204,7 +215,11 @@ public final class NativeBridge {
     }
 
     private String key() {
-        String value = prefs.getString("secret", "");
+        return key("secret");
+    }
+
+    private String key(String preference) {
+        String value = prefs.getString(preference, "");
         if (value.isEmpty()) return "";
         try {
             String[] parts = value.split(":", 2);
@@ -212,6 +227,43 @@ public final class NativeBridge {
             cipher.init(Cipher.DECRYPT_MODE, secret(), new GCMParameterSpec(128, Base64.decode(parts[0], Base64.NO_WRAP)));
             return new String(cipher.doFinal(Base64.decode(parts[1], Base64.NO_WRAP)), StandardCharsets.UTF_8);
         } catch (Exception ignored) { return ""; }
+    }
+
+    private boolean saveArtworkKey(String input) throws Exception {
+        String value = input.trim();
+        SharedPreferences.Editor edit = prefs.edit();
+        if (value.isEmpty()) {
+            if (!edit.remove("artwork-steam-secret").commit()) throw new IOException("Could not remove the SteamGridDB key.");
+            return false;
+        }
+        if (!value.matches("[A-Za-z0-9_-]{16,128}")) throw new IOException("Enter a valid SteamGridDB API key.");
+        steamArtwork("search/autocomplete/Tetris", value);
+        if (!edit.putString("artwork-steam-secret", encrypt(value)).commit()) throw new IOException("Could not save the SteamGridDB key.");
+        return true;
+    }
+
+    private JSONObject steamArtwork(String path, String apiKey) throws Exception {
+        if (apiKey.isEmpty()) return null;
+        if (path.matches("grids/game/[0-9]{1,16}")) path += "?dimensions=600x900,342x482,660x930&types=static&nsfw=false&humor=false&epilepsy=false";
+        else if (!path.startsWith("search/autocomplete/") || path.length() > 1500 ||
+            !Uri.decode(path.substring("search/autocomplete/".length())).matches("[\\p{L}\\p{M}\\p{N} ]{1,120}") ||
+            !path.matches("search/autocomplete/(?:[A-Za-z0-9]|%[A-Fa-f0-9]{2}){1,1440}"))
+            throw new IOException("Invalid artwork request.");
+        HttpsURLConnection connection = connect(new URL("https://www.steamgriddb.com/api/v2/" + path));
+        connection.setConnectTimeout(4500);
+        connection.setReadTimeout(5000);
+        connection.setRequestProperty("Authorization", "Bearer " + apiKey);
+        connection.setRequestProperty("Accept", "application/json");
+        try {
+            int status = connection.getResponseCode();
+            if (status == 401 || status == 403) throw new IOException("SteamGridDB rejected the API key.");
+            if (status != 200) throw new IOException("SteamGridDB returned status " + status + ".");
+            try (InputStream in = connection.getInputStream()) {
+                JSONObject response = new JSONObject(new String(readLimited(in, 512 * 1024), StandardCharsets.UTF_8));
+                if (!response.optBoolean("success")) throw new IOException("SteamGridDB did not confirm the request.");
+                return response;
+            }
+        } finally {connection.disconnect();}
     }
 
     private boolean torboxTest(JSONObject input) throws Exception {
@@ -377,9 +429,8 @@ public final class NativeBridge {
         String ticket = input.getString("ticket");
         String url = links.remove(ticket);
         if (url == null) throw new IOException("The TorBox transfer ticket expired.");
-        String folder = prefs.getString("tree", "");
-        if (folder.isEmpty()) throw new IOException("Choose a ROM folder in Settings.");
-        storage.download(input, new URL(url), Uri.parse(folder), false);
+        boolean custom = input.has("destination");
+        storage.download(input, new URL(url), downloadTree(input), false, custom);
         return new JSONObject();
     }
 
@@ -394,12 +445,21 @@ public final class NativeBridge {
             if (segment.isEmpty() || segment.equals(".") || segment.equals("..")) throw new IOException("Invalid Archive file path.");
             url.appendPath(segment);
         }
-        String tree = prefs.getString("tree", "");
-        if (tree.isEmpty()) throw new IOException("Choose a download folder in Settings.");
         JSONObject transfer = new JSONObject().put("id", input.getString("id")).put("name", path)
             .put("size", input.optLong("size", -1));
-        storage.download(transfer, new URL(url.build().toString()), Uri.parse(tree), true);
+        storage.download(transfer, new URL(url.build().toString()), downloadTree(input), true, input.has("destination"));
         return new JSONObject();
+    }
+
+    private Uri downloadTree(JSONObject input) throws IOException {
+        String value = input.optString("destination", prefs.getString("tree", ""));
+        if (value.isEmpty()) throw new IOException("Choose a download folder in Settings.");
+        Uri tree = Uri.parse(value);
+        if (!"content".equals(tree.getScheme()) || !DocumentsContract.isTreeUri(tree) ||
+            activity.getContentResolver().getPersistedUriPermissions().stream().noneMatch(permission ->
+                permission.isReadPermission() && permission.isWritePermission() && permission.getUri().equals(tree)))
+            throw new IOException("Android no longer grants access to the selected download folder.");
+        return tree;
     }
 
     static HttpsURLConnection connect(URL address) throws IOException {

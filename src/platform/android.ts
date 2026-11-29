@@ -1,5 +1,6 @@
 import { InternetArchiveService } from '../services/internet-archive.ts'
 import { LibretroArtwork } from '../services/libretro.ts'
+import { SteamGridArtwork } from '../services/steamgriddb.ts'
 import { TorboxService, TorboxTransportError, selectTorrentFile } from '../services/torbox.ts'
 import { defaults, folders, romExtensions, type DesktopApi, type DownloadJob, type Game, type Settings, type System } from '../types.ts'
 
@@ -20,7 +21,7 @@ export interface PreviewState {
   theme?: Settings['theme']
 }
 type Listener = (job: DownloadJob) => void
-type DownloadSource = {identifier:string; path:string; system?:System; extract?:boolean}
+type DownloadSource = {identifier:string; path:string; system?:System; extract?:boolean; destination?:string}
 const queueKey = 'r-shop-download-queue-v1'
 
 export const isAndroid = () => Boolean(window.CartridgeNative)
@@ -93,6 +94,19 @@ export function installAndroidApi() {
   const client = new TorboxService('android',transport,
     (url,signal) => nativeTorbox('torrents/createtorrent',{archiveUrl:url.href},signal))
   const artwork = new LibretroArtwork()
+  let artworkKey:Promise<boolean> | undefined
+  const artworkKeySaved = () => artworkKey ??= call<boolean>('artwork-key-saved').catch(error => {
+    artworkKey = undefined
+    throw error
+  })
+  const steam = new SteamGridArtwork(async <T,>(path:string) => {
+    const result = await call<{data?:T[];success?:boolean} | null>('artwork-steam',{path})
+    if (!result) return []
+    if (!result.success || !Array.isArray(result.data)) throw new Error('SteamGridDB is unavailable.')
+    return result.data
+  })
+  const cover = async (game:Game) => await artwork.cover(game) ??
+    (!game.openArchiveCover && game.archive && game.system && await artworkKeySaved() ? steam.cover(game.title) : undefined)
   const listeners = new Set<Listener>()
   const jobs = new Map<string, DownloadJob>()
   const sources = new Map<string, DownloadSource>()
@@ -120,16 +134,20 @@ export function installAndroidApi() {
     const job = jobs.get(id)
     if (job && transfers.has(id)) update(job,{status,progress,speed})
   })
-  async function enqueue(identifier:string, system:System, path:string, existingId?:string, extract?:boolean) {
+  async function enqueue(identifier:string, system:System, path:string, existing?:{id:string; source:DownloadSource}) {
     const settings = await getSettings()
-    if (settings.provider !== 'TorBox' || !settings.keySaved || !settings.directory) throw new Error('Save a TorBox key and ROM folder first.')
+    if (settings.provider !== 'TorBox' || !settings.keySaved) throw new Error('Save a TorBox key first.')
+    const destination = existing ? existing.source.destination :
+      settings.askDownloadFolder ? await call<string | null>('pick-download') : undefined
+    if (destination === null) return
+    if (!destination && !settings.directory) throw new Error('Choose a download folder in Settings.')
     const games = await archive.getGames(identifier,system,undefined,system)
     const game = games.find(entry => entry.archive?.versions.some(version => version.path === path))
     const source = game?.archive?.source
     const version = game?.archive?.versions.find(entry => entry.path === path)
     if (!game || !source || !version) throw new Error('This version has no public torrent.')
-    const shouldExtract = extract ?? settings.extract
-    return schedule(game.title,{identifier,path,system,extract:shouldExtract},existingId,async (id, signal, job) => {
+    const shouldExtract = existing?.source.extract ?? settings.extract
+    return schedule(game.title,{identifier,path,system,extract:shouldExtract,destination},existing?.id,async (id, signal, job) => {
       update(job,{status:'caching'})
       const torrentId = await client.add(source,signal)
       const deadline = Date.now() + 2 * 60 * 60 * 1000
@@ -146,7 +164,7 @@ export function installAndroidApi() {
       update(job,{status:'downloading',progress:undefined,speed:undefined,message:undefined})
       transfers.add(id)
       await call('transfer',{ticket:url.pathname.slice(1),id,folder:folders[system],name:version.path,size:file.size ?? version.size,
-        extract:shouldExtract,extensions:romExtensions[system]})
+        extract:shouldExtract,extensions:romExtensions[system],destination})
     })
   }
   function schedule(title:string, source:DownloadSource, existingId:string | undefined,
@@ -178,15 +196,19 @@ export function installAndroidApi() {
     })
     return id
   }
-  async function enqueueArchive(identifier:string,path:string,existingId?:string) {
-      if (!(await getSettings()).directory) throw new Error('Choose a download folder in Settings.')
+  async function enqueueArchive(identifier:string,path:string,existing?:{id:string; source:DownloadSource}) {
+      const settings = await getSettings()
+      const destination = existing ? existing.source.destination :
+        settings.askDownloadFolder ? await call<string | null>('pick-download') : undefined
+      if (destination === null) return
+      if (!destination && !settings.directory) throw new Error('Choose a download folder in Settings.')
       const file = (await archive.listItemFiles(identifier)).find(entry => entry.path === path)
       if (!file) throw new Error('This file is no longer available.')
-      return schedule(path.split('/').at(-1)!,{identifier,path},existingId,async (id,signal,job) => {
+      return schedule(path.split('/').at(-1)!,{identifier,path,destination},existing?.id,async (id,signal,job) => {
         signal.throwIfAborted()
         update(job,{status:'downloading'})
         transfers.add(id)
-        await call('transfer-archive',{id,identifier,path,size:file.size})
+        await call('transfer-archive',{id,identifier,path,size:file.size,destination})
       })
   }
   const api: DesktopApi = {
@@ -196,16 +218,26 @@ export function installAndroidApi() {
     resume:async id => {
       const source = sources.get(id)
       if (!source || jobs.get(id)?.status !== 'failed' || cancellations.has(id)) return
-      if (source.system) await enqueue(source.identifier,source.system,source.path,id,source.extract)
-      else await enqueueArchive(source.identifier,source.path,id)
+      if (source.system) await enqueue(source.identifier,source.system,source.path,{id,source})
+      else await enqueueArchive(source.identifier,source.path,{id,source})
     },
     search:(input,progress) => {
       currentSearch?.abort()
       currentSearch = new AbortController()
       return archive.search(input,currentSearch.signal,progress)
     },
-    cover:game => artwork.cover(game),
-    detail:game => artwork.enrich(game),
+    cover,
+    artworkKeySaved,
+    saveArtworkKey:async key => {
+      const saved = await call<boolean>('artwork-key-save',{key})
+      artworkKey = Promise.resolve(saved)
+      steam.clear()
+      return saved
+    },
+    detail:async game => {
+      const [detail,image] = await Promise.all([artwork.enrich(game),cover(game)])
+      return image ? {...detail,artwork:image} : detail
+    },
     getSettings,
     saveSettings:async (settings,key) => ({...defaults,...await call<Partial<Settings>>('save',{settings,key})}),
     pickDirectory:async () => (await call<string | null>('pick')) ?? undefined,

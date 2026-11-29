@@ -1,5 +1,5 @@
-import { Download, FileJson, PackagePlus, Plus, Trash2, type LucideIcon } from 'lucide-react'
-import { useState, type FormEvent } from 'react'
+import { Download, FileJson, Image, PackagePlus, Plus, Trash2, type LucideIcon } from 'lucide-react'
+import { useEffect, useState, type FormEvent } from 'react'
 import { createAddon, installAddon, parseAddon, toggleAddon, type AddonPack, type AddonSettings } from '../services/addons.ts'
 import { systems, type System } from '../types.ts'
 
@@ -8,6 +8,61 @@ const maxFileBytes = 64 * 1024
 
 function EditorTab({icon:Icon, active, label, select}: {icon:LucideIcon; active:boolean; label:string; select:()=>void}) {
   return <button className="soft-button" aria-pressed={active} onClick={select}><Icon aria-hidden />{label}</button>
+}
+
+function ArtworkAddon({enabled,toggle}: {enabled:boolean;toggle:(value:boolean)=>void}) {
+  const api = window.cartridge
+  const [key,setKey] = useState('')
+  const [saved,setSaved] = useState(false)
+  const [busy,setBusy] = useState(false)
+  const [notice,setNotice] = useState<{text:string;error?:boolean}>()
+  useEffect(() => {
+    let active = true
+    void api?.artworkKeySaved?.().then(value => {if (active) setSaved(value)}).catch(() => {})
+    return () => {active = false}
+  }, [api])
+
+  async function save(value:string) {
+    if (!api?.saveArtworkKey) return
+    setBusy(true)
+    setNotice(undefined)
+    try {
+      const present = await api.saveArtworkKey(value)
+      setSaved(present)
+      setKey('')
+      setNotice({text:present ? 'SteamGridDB key saved.' : 'SteamGridDB key removed.'})
+    } catch (error) {
+      setNotice({error:true,text:error instanceof Error ? error.message : 'Could not save the artwork key.'})
+    } finally {setBusy(false)}
+  }
+
+  return <article className="addon-card">
+    <div className="addon-row">
+      <span className="tile-icon"><Image aria-hidden /></span>
+      <div><h2>Game artwork</h2><p>Load game covers and screenshots from Libretro.</p></div>
+      <label className="toggle addon-toggle"><input type="checkbox" checked={enabled}
+        aria-label="Enable game artwork" onChange={event => toggle(event.target.checked)}/>
+        {enabled ? 'Enabled' : 'Disabled'}
+      </label>
+    </div>
+    {enabled && api?.saveArtworkKey && <form className="addon-form" onSubmit={event => {
+      event.preventDefault()
+      if (key.trim()) void save(key.trim())
+    }}>
+      <label className="field">
+        <span>SteamGridDB API key <small className="muted">(optional)</small></span>
+        <input type="password" value={key} maxLength={128} autoComplete="off" spellCheck={false}
+          placeholder={saved ? 'Key saved on this device' : 'Enter your SteamGridDB key'}
+          onChange={event => setKey(event.target.value)}/>
+      </label>
+      <p className="muted">Fill missing covers with community artwork. Generate a key in your SteamGridDB account under Preferences → API.</p>
+      <div className="row-actions">
+        <button className="soft-button" type="submit" disabled={busy || !key.trim()}>{busy ? 'Checking…' : 'Verify and save key'}</button>
+        {saved && <button className="soft-button" type="button" disabled={busy} onClick={() => void save('')}>Remove key</button>}
+      </div>
+      {notice && <p role="status" className={notice.error ? 'error' : 'muted'}>{notice.text}</p>}
+    </form>}
+  </article>
 }
 
 export function Addons({settings, save}: {settings:AddonSettings; save:(value:AddonSettings)=>void}) {
@@ -58,7 +113,7 @@ export function Addons({settings, save}: {settings:AddonSettings; save:(value:Ad
       <button aria-current={tab === 'official' ? 'page' : undefined} onClick={() => {setTab('official');setNotice(undefined)}}>Built-in</button>
       <button aria-current={tab === 'community' ? 'page' : undefined} onClick={() => {setTab('community');setNotice(undefined)}}>Community</button>
     </nav>
-    {tab === 'official' ? <article className="addon-card">
+    {tab === 'official' ? <><article className="addon-card">
       <div className="addon-row">
         <span className="tile-icon"><PackagePlus aria-hidden /></span>
         <div><h2>Internet Archive search</h2><p>Search the public Archive index by title and system</p></div>
@@ -68,7 +123,10 @@ export function Addons({settings, save}: {settings:AddonSettings; save:(value:Ad
           {settings.archiveEnabled ? 'Enabled' : 'Disabled'}
         </label>
       </div>
-    </article> : <>
+    </article>
+    <ArtworkAddon enabled={settings.artworkEnabled !== false}
+      toggle={artworkEnabled => run(() => save({...settings,artworkEnabled}))}/>
+    </> : <>
       <section className="addon-card">
         <div className="row-actions">
           <EditorTab icon={FileJson} label="Import JSON" active={editor === 'import'} select={() => {setEditor('import');setNotice(undefined)}}/>

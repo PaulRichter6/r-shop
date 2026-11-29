@@ -14,8 +14,8 @@ const formatSize = (bytes:number) => {
   return (bytes / 1000).toFixed(1) + ' KB'
 }
 
-export function GameDetail({game, settings, close, queued, configure}: {
-  game:Game; settings:Settings; close:()=>void; queued:()=>void; configure:()=>void
+export function GameDetail({game, settings, close, queued, configure, artworkEnabled}: {
+  game:Game; settings:Settings; close:()=>void; queued:()=>void; configure:()=>void; artworkEnabled:boolean
 }) {
   const [detail,setDetail] = useState(game)
   const [slide,setSlide] = useState(0)
@@ -31,18 +31,17 @@ export function GameDetail({game, settings, close, queued, configure}: {
 
   useEffect(() => {
     let active = true
-    if (game.archive) void window.cartridge?.detail(game).then(value => {if (active) setDetail(value)}).catch(() => {})
+    if (artworkEnabled && game.archive) void window.cartridge?.detail(game).then(value => {if (active) setDetail(value)}).catch(() => {})
     return () => {active = false}
-  }, [game])
+  }, [game,artworkEnabled])
 
   const queue = async () => {
     if (!game.archive?.source || !game.system || !path || !window.cartridge) return
-    if (!settings.keySaved || !settings.directory || settings.provider !== 'TorBox') {configure(); return}
+    if (!settings.keySaved || (!settings.directory && !settings.askDownloadFolder) || settings.provider !== 'TorBox') {configure(); return}
     setBusy(true)
     setError('')
     try {
-      await window.cartridge.enqueue(game.archive.identifier,game.system,path)
-      queued()
+      if (await window.cartridge.enqueue(game.archive.identifier,game.system,path)) queued()
     } catch (error) {
       setError(message(error))
     } finally {
@@ -218,6 +217,8 @@ export function Preferences({value, save, close, previewAudio}: {
             <div className="row-actions">
               <button className="soft-button" type="button" disabled={!window.cartridge || busy} onClick={pickFolder}>Choose folder</button>
             </div>
+            {isAndroid() && <label className="toggle"><input type="checkbox" checked={draft.askDownloadFolder === true}
+              onChange={event => modify('askDownloadFolder',event.target.checked)}/>Ask where to save each download</label>}
             <label className="toggle"><input type="checkbox" checked={draft.extract}
               onChange={event => modify('extract',event.target.checked)}/>Automatically extract ZIP and 7z files</label>
           </section>

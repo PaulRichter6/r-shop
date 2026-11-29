@@ -2,27 +2,33 @@
 
 **An Internet Archive downloader for Android handhelds.** Search the Archive, open an item, and choose the files to save. Use touch or a controller to browse. On compatible dual-screen devices, the second screen shows a game preview or download status.
 
-[Download Alpha 1.03 for Android](https://github.com/PaulRichter6/r-shop/releases/tag/alpha-1.03) · [Report a bug](https://github.com/PaulRichter6/r-shop/issues/new)
+[Download Alpha 1.01 for Android](https://github.com/PaulRichter6/r-shop/releases/tag/alpha-1.01-public) · [Report a bug](https://github.com/PaulRichter6/r-shop/issues/new)
 
 <p>
   <img src="docs/screenshots/android-home.png" alt="r Shop home screen" width="240">
   <img src="docs/screenshots/android-files.png" alt="Public Internet Archive files in r Shop" width="240">
 </p>
 
+<p>
+  <img src="docs/screenshots/dual-screen-mockup.png" alt="Illustration of r Shop on an open dual-screen handheld" width="410"><br>
+  <em>Illustration of the two-screen layout. The Android screenshots are shown above.</em>
+</p>
+
 ## What you can do
 
 - **Search or paste an Archive link.** Browse public files across media types, filter an item's file list, and select individual downloads. PDFs, audio, video, and other public files download directly without a provider account.
+- **Save search tags.** Add your own shortcuts from Home and apply them as filters in Archive search.
 - **Use handheld controls.** Navigate with the D-pad or left stick, select with A, go back with B, and jump to search with Y. Touch works throughout the app. Settings has light and dark themes and separate volume controls for music and effects.
 - **Use a second screen.** On Android devices that expose a compatible secondary display, r Shop can show game details while browsing and job status while the Downloads panel is open. You can turn the preview off in Settings.
 - **Track your downloads.** See progress and speed in the queue and cancel active transfers. Select a destination through Android's folder picker.
 
 ## Install on Android
 
-1. Download the APK from the [Alpha 1.03 release](https://github.com/PaulRichter6/r-shop/releases/tag/alpha-1.03). It requires Android 9 or newer.
+1. Download the APK from the [Alpha 1.01 release](https://github.com/PaulRichter6/r-shop/releases/tag/alpha-1.01-public). It requires Android 9 or newer.
 2. Open the APK and allow installation from the app you used to open it if Android asks.
-3. In r Shop, open **Settings → Download storage**, choose a writable folder, and save. Files selected in **Archive → Files** go into its `archive` subfolder.
+3. In r Shop, open **Settings → Download storage**, choose a writable folder, and save. By default, files selected in **Archive → Files** go into its `archive` subfolder. Enable **Ask where to save each download** to choose a specific folder for every new download. Resuming uses the folder originally selected for that download.
 
-Keep r Shop open during transfers. In Alpha 1.02, unfinished Android downloads stay in the queue across restarts. Choose **Resume** to continue when the server supports byte ranges and provides a matching strong ETag. Otherwise r Shop starts the transfer over. Borrow-only items and files that require an Archive login are outside this release.
+Keep r Shop open during transfers. Unfinished Android downloads stay in the queue across restarts. Choose **Resume** to continue when the server supports byte ranges and provides a matching strong ETag. Otherwise r Shop starts the transfer over. Borrow-only items and files that require an Archive login are outside this release.
 
 Install updates over the existing app to keep settings, saved folder access, add-ons and the encrypted TorBox key. The APK must have the same Android package ID and signing certificate as the installed version. Uninstalling or clearing app storage removes local settings.
 
@@ -30,6 +36,8 @@ Install updates over the existing app to keep settings, saved folder access, add
 <summary>Optional game browsing and TorBox</summary>
 
 The Games view groups supported file listings by system and version. With your own TorBox key, you can download a selected file from a public torrent. TorBox may cache the whole torrent while r Shop requests a direct link for the selected file only. The optional extractor handles compatible ZIP and 7z files. The Android version encrypts the key with Android Keystore. Only TorBox is implemented in this alpha.
+
+Games displays 12 games per full page. **Add-ons → Built-in → Game artwork** enables Libretro covers and screenshots. On Android, an optional SteamGridDB API key fills in missing covers when a title matches unambiguously. The key is encrypted on the device. The providers receive artwork lookups for visible games, and SteamGridDB receives the game title when the fallback is used. Turning off the add-on leaves the original Internet Archive imagery available.
 
 </details>
 

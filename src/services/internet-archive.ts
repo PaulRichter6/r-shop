@@ -71,6 +71,10 @@ function cc0CoverIndex(files: ArchiveFile[]) {
 
 export class InternetArchiveService {
   private readonly fetcher: typeof fetch
+  private catalog?: {
+    key:string; games:Game[]; seen:Set<string>; indexPage:number; more:boolean;
+    importsDone:boolean; unavailable:number; expression?:string
+  }
   private readonly items = new Map<string, {data:ItemRecord; expires:number}>()
   constructor(fetcher: typeof fetch = (...args) => globalThis.fetch(...args)) { this.fetcher = fetcher }
 
@@ -113,7 +117,12 @@ export class InternetArchiveService {
     progress?:(result:ArchiveResult)=>void): Promise<ArchiveResult> {
     const current = Math.max(1, Math.floor(page))
     const direct = query.trim().match(/^https:\/\/archive\.org\/(?:details|download)\/([a-z\d._-]+)\/?$/i)
-    if (direct) return {games:await this.getGames(direct[1],system,signal), totalItems:1, page:1, pageSize, unavailable:0}
+    const offset = (current-1)*pageSize
+    const end = offset + pageSize
+    if (direct) {
+      const games = await this.getGames(direct[1],system,signal)
+      return {games:games.slice(offset,end),hasNext:games.length>end,page:current,pageSize,unavailable:0}
+    }
     const target = searchTitle(query,system)
     const imported = validateCollections(collections).filter(entry => !target.system || !entry.system || entry.system === target.system)
     const hints = new Map(imported.map(entry => [entry.identifier,entry.system]))
@@ -121,7 +130,7 @@ export class InternetArchiveService {
     const consoleTerms = target.system ? aliases[target.system] : Object.values(aliases).flat()
     const scope = '(collection:softwarelibrary_console OR collection:consolelivingroom OR subject:homebrew OR subject:"public domain" OR (' + consoleTerms.map(name => 'subject:' + quote(name) + ' OR title:' + quote(name)).join(' OR ') + '))'
     const url = new URL('/advancedsearch.php', origin)
-    const fetchPage = (expression:string, at = current, rows = pageSize) => {
+    const fetchPage = (expression:string, at:number, rows = pageSize) => {
       const request = new URL(url)
       request.search = new URLSearchParams({q:'mediatype:software AND ' + expression, output:'json',
         rows:String(rows), page:String(at), 'fl[]':'identifier'}).toString()
@@ -132,66 +141,83 @@ export class InternetArchiveService {
       ...consoleTerms.flatMap(name => ['subject:' + quote(name), 'title:' + quote(name)]),
       ...romExtensions[target.system].filter(ext => ext !== 'iso').map(ext => 'title:' + quote(ext)),
     ] : []
-    const games = new Map<string,{game:Game;rank:number}>()
-    const seen = new Set<string>()
-    let unavailable = 0
-    let totalItems = 0
-    const limit = 120
-    const snapshot = ():ArchiveResult => {
-      const offset = general ? 0 : (current-1)*limit
-      return {
-        games:[...games.values()].sort((a,b) => a.rank-b.rank).slice(offset,offset+limit).map(match => match.game),
-        totalItems:general ? totalItems : games.size,
-        page:current,pageSize:general ? pageSize : limit,unavailable,
-      }
+    const key = JSON.stringify([target.title,target.system,general,imported])
+    const state = this.catalog?.key === key ? this.catalog : {
+      key,games:[],seen:new Set<string>(),indexPage:1,more:general,importsDone:false,unavailable:0,expression:undefined,
     }
-    const scan = async (sources:ArchiveCollection[], expanded = false) => {
-      // Bound metadata requests so new queries and the direct results have room to run.
-      for (let offset = 0; offset < sources.length; offset += 4) {
+    this.catalog = state
+    const snapshot = (additional:Game[] = []):ArchiveResult => {
+      const games = additional.length ? [...state.games,...additional] : state.games
+      return {games:games.slice(offset,end),hasNext:games.length>end,page:current,pageSize,unavailable:state.unavailable}
+    }
+    const scan = async (sources:ArchiveCollection[]) => {
+      const pending = new Set<string>()
+      const additions:Game[] = []
+      let failures = 0
+      for (let start = 0; start < sources.length; start += 4) {
         signal?.throwIfAborted()
-        await Promise.all(sources.slice(offset,offset+4).map(async ({identifier:id,system:sourceSystem}) => {
-          if (seen.has(id)) return
-          seen.add(id)
+        const batch = sources.slice(start,start+4).filter(({identifier}) => {
+          if (state.seen.has(identifier) || pending.has(identifier)) return false
+          pending.add(identifier)
+          return true
+        })
+        const listings = await Promise.all(batch.map(async ({identifier,system:sourceSystem}) => {
           try {
-            const hint = sourceSystem ?? hints.get(id)
-            const entries = await this.getGames(id,target.system ?? hint,signal,hint)
-            signal?.throwIfAborted()
-            let changed = false
-            for (const game of entries) {
-              const rank = titleRank(game.title,target.title)
-              if (!Number.isFinite(rank)) continue
-              games.set(game.id,{game,rank:rank * 2 + Number(expanded)})
-              changed = true
-            }
-            if (changed) progress?.(snapshot())
+            const hint = sourceSystem ?? hints.get(identifier)
+            return await this.getGames(identifier,target.system ?? hint,signal,hint)
           } catch {
             signal?.throwIfAborted()
-            unavailable++
+            failures++
+            return []
           }
         }))
-      }
-    }
-    if (general) {
-      try {
-        let payload = await fetchPage(target.title && platformHints.length
-          ? titleQuery + ' AND (' + platformHints.join(' OR ') + ')'
-          : target.title ? titleQuery : scope)
-        if (target.title && platformHints.length && payload.response?.numFound === 0)
-          payload = await fetchPage(titleQuery)
-        if (target.title && payload.response?.numFound === 0)
-          payload = await fetchPage([scope,...terms.map(quote)].join(' AND '))
-        if (!Array.isArray(payload.response?.docs)) throw new Error('Internet Archive returned an unexpected search response.')
-        totalItems = payload.response.numFound
-        await scan(payload.response.docs.map(doc => ({identifier:doc.identifier})))
-      } catch (error) {
         signal?.throwIfAborted()
-        if (!imported.length || current !== 1) throw error
-        unavailable++
+        const matches = listings.flat().map(game => ({game,rank:titleRank(game.title,target.title)}))
+          .filter(match => Number.isFinite(match.rank)).sort((a,b) => a.rank-b.rank).map(match => match.game)
+        additions.push(...matches)
+        if (matches.length && additions.length > Math.max(0,offset-state.games.length)) progress?.(snapshot(additions))
       }
+      signal?.throwIfAborted()
+      for (const identifier of pending) state.seen.add(identifier)
+      for (const game of additions) state.games.push(game)
+      state.unavailable += failures
     }
-    if (!general || current === 1) await scan(imported,true)
+    const fetchIndex = async () => {
+      let expression = state.expression ?? (target.title && platformHints.length
+        ? titleQuery + ' AND (' + platformHints.join(' OR ') + ')'
+        : target.title ? titleQuery : scope)
+      let payload = await fetchPage(expression,state.indexPage)
+      if (!state.expression && target.title && platformHints.length && payload.response?.numFound === 0) {
+        expression = titleQuery
+        payload = await fetchPage(expression,1)
+      }
+      if (!state.expression && target.title && payload.response?.numFound === 0) {
+        expression = [scope,...terms.map(quote)].join(' AND ')
+        payload = await fetchPage(expression,1)
+      }
+      if (!Array.isArray(payload.response?.docs)) throw new Error('Internet Archive returned an unexpected search response.')
+      await scan(payload.response.docs.map(doc => ({identifier:doc.identifier})))
+      state.more = payload.response.docs.length > 0 && state.indexPage * pageSize < payload.response.numFound
+      state.indexPage++
+      state.expression = expression
+    }
+    if (!state.importsDone) {
+      if (state.more && state.indexPage === 1) {
+        try { await fetchIndex() }
+        catch (error) {
+          signal?.throwIfAborted()
+          if (!imported.length) throw error
+          await scan(imported)
+          if (state.games.length) return {...snapshot(),unavailable:state.unavailable+1}
+          throw error
+        }
+      }
+      await scan(imported)
+      state.importsDone = true
+    }
+    while (state.more && state.games.length <= end) await fetchIndex()
     signal?.throwIfAborted()
-    if (!games.size && unavailable && unavailable >= seen.size && seen.size > 0)
+    if (!state.games.length && state.unavailable && state.unavailable >= state.seen.size)
       throw new Error('Internet Archive could not load these item listings.')
     return snapshot()
   }

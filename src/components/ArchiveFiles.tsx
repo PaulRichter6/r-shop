@@ -49,7 +49,7 @@ export function ArchiveFiles({query,enabled,item,selectItem,hasFolder,configure,
     if (!hasFolder) {configure();return}
     setBusy(true)
     setError('')
-    try {await api.enqueueArchive(item.identifier,file.path);queued()}
+    try {if (await api.enqueueArchive(item.identifier,file.path)) queued()}
     catch (reason) {setError(reason instanceof Error ? reason.message : 'Could not queue this file.')}
     finally {setBusy(false)}
   }

@@ -12,6 +12,7 @@ export interface InstalledAddon {
 }
 export interface AddonSettings {
   archiveEnabled: boolean
+  artworkEnabled?: boolean
   installed: InstalledAddon[]
 }
 
@@ -82,7 +83,7 @@ export function readAddons(): AddonSettings {
       try {return [{pack:parseAddon(JSON.stringify(entry.pack)),enabled:entry.enabled === true}]}
       catch {return []}
     })
-    return {archiveEnabled:stored.archiveEnabled !== false,installed}
+    return {archiveEnabled:stored.archiveEnabled !== false,artworkEnabled:stored.artworkEnabled !== false,installed}
   } catch {return defaults}
 }
 

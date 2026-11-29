@@ -4,9 +4,50 @@ import { InternetArchiveService } from '../src/services/internet-archive.ts'
 import { activeCollections, createAddon, installAddon, parseAddon, toggleAddon } from '../src/services/addons.ts'
 import { systems } from '../src/types.ts'
 import { TorboxService, TorboxTransportError, selectTorrentFile } from '../src/services/torbox.ts'
+import { SteamGridArtwork } from '../src/services/steamgriddb.ts'
 
 const target = {path:'Games/Sample (USA) (En,Fr).gba', region:'USA', languages:['En','Fr'], size:24}
 const torrentUrl = 'https://archive.org/download/sample/sample_archive.torrent'
+
+test('Game pages combine Archive listings and expose a next page only when another game exists', async () => {
+  const searches:number[] = []
+  const archive = new InternetArchiveService(async input => {
+    const url = new URL(String(input))
+    if (url.pathname === '/advancedsearch.php') {
+      const page = Number(url.searchParams.get('page'))
+      searches.push(page)
+      return Response.json({response:{numFound:25,docs:[{identifier:'batch-'+page}]}})
+    }
+    const group = Number(url.pathname.at(-1))
+    const counts = [4,13,10]
+    return Response.json({metadata:{title:'3DS games'},files:Array.from({length:counts[group-1]},(_,i) => (
+      {name:'Game '+group+'-'+i+'.cia'}
+    ))})
+  })
+  const search = (page:number) => archive.search({query:'',system:'3DS',page})
+  const [first,second,third] = [await search(1),await search(2),await search(3)]
+  assert.deepEqual([first,second,third].map(result => [result.games.length,result.hasNext]),[[12,true],[12,true],[3,false]])
+  assert.equal(new Set([...first.games,...second.games,...third.games].map(game => game.id)).size,27)
+  assert.deepEqual(await search(1),first)
+  assert.deepEqual(searches,[1,2,3])
+})
+
+test('SteamGridDB selects an exact, unambiguous title and caches a portrait cover', async () => {
+  const requests:string[] = []
+  const cover = 'https://cdn.steamgriddb.com/grid/test.png'
+  const artwork = new SteamGridArtwork(async <T,>(path:string) => {
+    requests.push(path)
+    return (path.startsWith('search/') ? [
+      {id:7,name:'Kart Tour 7'},{id:8,name:'Kart Tour 8'},
+    ] : [
+      {url:'https://invalid.example/grid.png',width:600,height:900,score:100},
+      {url:cover,width:600,height:900,score:0},
+    ]) as T[]
+  })
+  assert.equal(await artwork.cover('Kart Tour 7'),cover)
+  assert.equal(await artwork.cover('Kart Tour 7'),cover)
+  assert.deepEqual(requests,['search/autocomplete/kart%20tour%207','grids/game/7'])
+})
 
 test('Archive file browsing searches multiple media types and hides restricted or unsafe files', async () => {
   const requests: URL[] = []

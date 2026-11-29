@@ -1,11 +1,15 @@
-import { ArrowRight, Disc3, Gamepad2, Layers2 } from 'lucide-react'
-import { systems, type DownloadJob, type System } from '../types.ts'
+import { ArrowRight, Plus, Tag, X } from 'lucide-react'
+import { useState, type FormEvent } from 'react'
+import type { DownloadJob } from '../types.ts'
 import { JobProgress, ShopBag } from './Ui.tsx'
 
-const names: Record<System,string> = {
-  NES:'Nintendo Entertainment System', SNES:'Super Nintendo', N64:'Nintendo 64',
-  GameCube:'Nintendo GameCube', Wii:'Nintendo Wii', GBA:'Game Boy Advance',
-  DS:'Nintendo DS', '3DS':'Nintendo 3DS',
+export const searchTagStorage = 'r-shop-search-tags-v1'
+export function readSearchTags(): string[] {
+  try {
+    const saved:unknown = JSON.parse(localStorage.getItem(searchTagStorage) ?? '[]')
+    return Array.isArray(saved) ? saved.filter((tag):tag is string =>
+      typeof tag === 'string' && tag.trim() === tag && tag.length > 0 && tag.length <= 40).slice(0,24) : []
+  } catch {return []}
 }
 
 export function ShopMark() {
@@ -14,10 +18,24 @@ export function ShopMark() {
   </span>
 }
 
-export function Home({browse, downloads, jobs}: {
-  browse:(system?:System)=>void; downloads:()=>void; jobs:DownloadJob[]
+export function Home({browse, downloads, jobs, tags, saveTags}: {
+  browse:(tag?:string)=>void; downloads:()=>void; jobs:DownloadJob[]
+  tags:string[]; saveTags:(tags:string[])=>void
 }) {
   const recent = jobs.slice(-3).reverse()
+  const [editing,setEditing] = useState(false)
+  const [name,setName] = useState('')
+  const [error,setError] = useState('')
+  const add = (event:FormEvent) => {
+    event.preventDefault()
+    const tag = name.trim().replace(/\s+/g,' ')
+    if (!tag || !/[\p{L}\p{N}]/u.test(tag)) {setError('Enter a tag with at least one letter or number.');return}
+    if (tags.some(entry => entry.toLowerCase() === tag.toLowerCase())) {setError('This tag already exists.');return}
+    saveTags([...tags,tag])
+    setName('')
+    setError('')
+    setEditing(false)
+  }
   return <div className="shop-home">
     <section className="home-banner" aria-labelledby="home-title">
       <div className="home-banner-copy">
@@ -29,17 +47,26 @@ export function Home({browse, downloads, jobs}: {
       </div>
       <ShopMark/>
     </section>
-    <section aria-labelledby="systems-title">
-      <div className="section-heading"><h2 id="systems-title">Browse by system</h2></div>
-      <div className="home-systems">
-        {systems.map(system => {
-          const Icon = system === 'Wii' || system === 'GameCube' ? Disc3 : system === 'DS' || system === '3DS' ? Layers2 : Gamepad2
-          return <button className="home-system" key={system} aria-label={'Browse ' + names[system]} onClick={() => browse(system)}>
-            <span className="tile-icon"><Icon aria-hidden /></span>
-            <span className="home-system-copy"><strong>{system}</strong></span>
-          </button>
-        })}
+    <section aria-labelledby="tags-title">
+      <div className="section-heading"><h2 id="tags-title">Search tags</h2>
+        <button className="icon-button" aria-label="Add search tag" aria-expanded={editing} disabled={tags.length >= 24}
+          onClick={() => {setEditing(!editing);setError('')}}><Plus aria-hidden /></button>
       </div>
+      {editing && <form className="addon-form" onSubmit={add}>
+        <label className="field"><span>Tag name</span>
+          <input autoFocus value={name} onChange={event => setName(event.target.value)} maxLength={40} required/>
+        </label>
+        {error && <p className="error" role="alert">{error}</p>}
+        <div className="row-actions"><button className="primary" type="submit">Save tag</button>
+          <button className="soft-button" type="button" onClick={() => setEditing(false)}>Cancel</button></div>
+      </form>}
+      {!tags.length && !editing && <p className="muted">Add a tag to save a search or filter your results.</p>}
+      {!!tags.length && <div className="row-actions">
+        {tags.map(tag => <div className="row-actions search-tag" key={tag}>
+          <button className="soft-button" onClick={() => browse(tag)}><Tag aria-hidden/>{tag}</button>
+          <button className="icon-button" aria-label={'Remove tag '+tag} onClick={() => saveTags(tags.filter(entry => entry !== tag))}><X aria-hidden/></button>
+        </div>)}
+      </div>}
     </section>
     {recent.length > 0 && <section aria-labelledby="recent-title">
       <div className="section-heading"><h2 id="recent-title">Recent downloads</h2></div>

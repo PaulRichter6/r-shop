@@ -26,7 +26,8 @@ export function PanelHeading({title, icon:Icon, close}: {title:string; icon:Luci
 
 export function Artwork({game, className = ''}: {game:Pick<Game,'artwork'|'openArchiveCover'>; className?:string}) {
   const [failed, setFailed] = useState('')
-  const boxArt = game.openArchiveCover || game.artwork?.startsWith('https://thumbnails.libretro.com/')
+  const boxArt = game.openArchiveCover || game.artwork?.startsWith('https://thumbnails.libretro.com/') ||
+    game.artwork?.startsWith('https://cdn.steamgriddb.com/')
   return <div className={'artwork ' + className} data-fit={boxArt ? 'contain' : undefined}>
     {game.artwork && game.artwork !== failed
       ? <img src={game.artwork} alt="" onError={() => setFailed(game.artwork ?? '')} />

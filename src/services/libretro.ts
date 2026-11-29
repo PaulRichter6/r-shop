@@ -43,7 +43,7 @@ function closest(names: string[], game: Game): string | undefined {
 }
 
 export class LibretroArtwork {
-  private readonly indexes = new Map<string, Promise<string[]>>()
+  private readonly indexes = new Map<string, Promise<Record<Kind,string[]>>>()
 
   async cover(game:Game): Promise<string | undefined> {
     if (game.openArchiveCover || !game.system || !game.archive) return undefined
@@ -67,29 +67,46 @@ export class LibretroArtwork {
     return {...game, artwork:links[0] ?? game.artwork, screenshots:links[1] ? [links[1], ...(game.screenshots ?? [])] : game.screenshots}
   }
 
-  private index(art: ArtRecord, kind: Kind) {
-    const key = art.repository + '/' + kind
+  private async index(art: ArtRecord, kind: Kind) {
+    const key = art.repository
     const cached = this.indexes.get(key)
-    if (cached) return cached
-    const promise = this.load(art, kind).catch(error => {
-      this.indexes.delete(key)
-      throw error
-    })
-    this.indexes.set(key, promise)
-    return promise
+    if (cached) return (await cached)[kind]
+    const promise = this.load(art)
+    this.indexes.set(key,promise)
+    try {return (await promise)[kind]}
+    catch (error) {this.indexes.delete(key);throw error}
   }
 
-  private async load(art: ArtRecord, kind: Kind) {
+  private async load(art: ArtRecord): Promise<Record<Kind,string[]>> {
+    const key = 'rshop-art-index-v1:' + art.repository
+    let stored: {at:number; names:Record<Kind,string[]>} | undefined
+    try {
+      stored = JSON.parse(globalThis.localStorage?.getItem(key) ?? 'null') ?? undefined
+      if (stored && Date.now() - stored.at < 7*24*60*60_000) return stored.names
+    } catch {}
     const base = 'https://api.github.com/repos/libretro-thumbnails/' + art.repository + '/git/trees/'
-    const get = async (ref: string) => {
-      const reply = await fetch(base + encodeURIComponent(ref), {signal:AbortSignal.timeout(6500)})
+    const get = async (ref: string, recursive = false) => {
+      const reply = await fetch(base + encodeURIComponent(ref) + (recursive ? '?recursive=1' : ''), {signal:AbortSignal.timeout(4500)})
       if (!reply.ok) throw new Error('Artwork index unavailable.')
       return await reply.json() as GitTree
     }
-    const root = await get('master')
-    const folder = root.tree?.find(entry => entry.path === kind)
-    if (!folder) return []
-    const entries = await get(folder.sha)
-    return entries.tree?.filter(entry => entry.type === 'blob' && entry.path.endsWith('.png')).map(entry => entry.path) ?? []
+    try {
+      const root = await get('master',true)
+      const names:Record<Kind,string[]> = {Named_Boxarts:[],Named_Snaps:[]}
+      if (!Array.isArray(root.tree)) throw new Error('Artwork index is invalid.')
+      await Promise.all(types.map(async kind => {
+        const prefix = kind + '/'
+        const folder = root.tree!.find(entry => entry.path === kind)
+        const files = root.truncated ? (folder ? (await get(folder.sha)).tree ?? [] : []) : root.tree!
+        names[kind] = files.filter(entry => entry.type === 'blob' && entry.path.endsWith('.png') &&
+          (root.truncated || entry.path.startsWith(prefix)))
+          .map(entry => root.truncated ? entry.path : entry.path.slice(prefix.length))
+      }))
+      try {globalThis.localStorage?.setItem(key,JSON.stringify({at:Date.now(),names}))} catch {}
+      return names
+    } catch (error) {
+      if (stored) return stored.names
+      throw error
+    }
   }
 }

@@ -35,6 +35,7 @@ export interface Settings {
   provider: ProviderName
   keySaved: boolean
   directory: string
+  askDownloadFolder?: boolean
   regionOrder: Region[]
   theme: 'light' | 'dark'
   music: boolean
@@ -73,7 +74,7 @@ export interface ArchiveSearch {
 }
 export interface ArchiveResult {
   games: Game[]
-  totalItems: number
+  hasNext: boolean
   page: number
   pageSize: number
   unavailable: number
@@ -94,17 +95,19 @@ export interface ArchiveItemsPage {
 export interface DesktopApi {
   archiveItems?(query: string, page: number, enabled: boolean, signal: AbortSignal): Promise<ArchiveItemsPage>
   archiveFiles?(identifier: string, signal: AbortSignal): Promise<ArchiveFileEntry[]>
-  enqueueArchive?(identifier: string, path: string): Promise<string>
+  enqueueArchive?(identifier: string, path: string): Promise<string | undefined>
   resume?(id: string): Promise<void>
   search(input: ArchiveSearch, progress?:(result:ArchiveResult)=>void): Promise<ArchiveResult>
   cover?(game:Game): Promise<string | undefined>
+  artworkKeySaved?(): Promise<boolean>
+  saveArtworkKey?(key:string): Promise<boolean>
   detail(game: Game): Promise<Game>
   getSettings(): Promise<Settings>
   saveSettings(settings: Settings, newKey?: string): Promise<Settings>
   pickDirectory(): Promise<string | undefined>
   pickAddon?(): Promise<string | undefined>
   testConnection(key?: string): Promise<void>
-  enqueue(identifier: string, system: System, path: string): Promise<string>
+  enqueue(identifier: string, system: System, path: string): Promise<string | undefined>
   cancel(id: string): Promise<void>
   listJobs(): Promise<DownloadJob[]>
   onJob(callback: (job: DownloadJob) => void): () => void
