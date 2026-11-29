@@ -93,7 +93,7 @@ export interface ArchiveItemsPage {
   more: boolean
 }
 export interface DesktopApi {
-  archiveItems?(query: string, page: number, enabled: boolean, signal: AbortSignal): Promise<ArchiveItemsPage>
+  archiveItems?(query: string, page: number, enabled: boolean, signal: AbortSignal, extensions?:string[]): Promise<ArchiveItemsPage>
   archiveFiles?(identifier: string, signal: AbortSignal): Promise<ArchiveFileEntry[]>
   enqueueArchive?(identifier: string, path: string): Promise<string | undefined>
   resume?(id: string): Promise<void>

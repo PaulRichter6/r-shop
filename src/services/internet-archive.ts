@@ -1,6 +1,7 @@
 import { romExtensions, systems, type ArchiveCollection, type ArchiveFileEntry, type ArchiveItemsPage, type ArchiveResult, type ArchiveSearch, type Game, type System, type TorrentSource } from '../types.ts'
 import { aliases, extension, identifySystem, normalize, parseFilename } from './names.ts'
 import { validateCollections } from './addons.ts'
+import { matchesExtension } from './search-tags.ts'
 
 const origin = 'https://archive.org'
 const pageSize = 12
@@ -78,7 +79,7 @@ export class InternetArchiveService {
   private readonly items = new Map<string, {data:ItemRecord; expires:number}>()
   constructor(fetcher: typeof fetch = (...args) => globalThis.fetch(...args)) { this.fetcher = fetcher }
 
-  async searchItems(query: string, page: number, enabled: boolean, signal?: AbortSignal): Promise<ArchiveItemsPage> {
+  async searchItems(query: string, page: number, enabled: boolean, signal?: AbortSignal, extensions:string[] = []): Promise<ArchiveItemsPage> {
     const input = query.trim()
     if (/^https:\/\//i.test(input)) {
       const url = new URL(input)
@@ -86,20 +87,40 @@ export class InternetArchiveService {
       if (url.host !== 'archive.org' || !id || !validIdentifier.test(id) || url.username || url.password)
         throw new Error('Paste an Internet Archive item link.')
       const {metadata} = await this.getItem(id,signal)
-      return {items:metadata ? [{identifier:id,title:clean(list(metadata.title)[0]) || id,mediaType:metadata.mediatype}] : [],more:false}
+      const matches = !extensions.length || (await this.listItemFiles(id,signal)).some(file => matchesExtension(file.path,extensions))
+      return {items:metadata && matches ? [{identifier:id,title:clean(list(metadata.title)[0]) || id,mediaType:metadata.mediatype}] : [],more:false}
     }
-    if (!enabled || !input) return {items:[],more:false}
+    if (!enabled || (!input && !extensions.length)) return {items:[],more:false}
     const terms = input.slice(0,150).match(/[\p{L}\p{M}\p{N}]+/gu) ?? []
-    if (!terms.length) return {items:[],more:false}
+    if (!terms.length && !extensions.length) return {items:[],more:false}
     const rows = 24
     const url = new URL('/advancedsearch.php',origin)
-    url.search = new URLSearchParams({q:terms.map(quote).join(' AND '), rows:String(rows), page:String(page), output:'json'}).toString()
+    url.search = new URLSearchParams({q:terms.length ? terms.map(quote).join(' AND ') : '*:*', rows:String(rows), page:String(page), output:'json'}).toString()
     for (const field of ['identifier','title','mediatype']) url.searchParams.append('fl[]',field)
     const {response} = await this.json<SearchResponse>(url,signal)
     if (!response || !Array.isArray(response.docs)) throw new Error('Internet Archive returned no search listing.')
-    return {items:response.docs.filter(item => typeof item.identifier === 'string' && validIdentifier.test(item.identifier))
-      .map(item => ({identifier:item.identifier,title:clean(list(item.title)[0]) || item.identifier,mediaType:item.mediatype})),
-      more:page * rows < response.numFound}
+    const items = response.docs.filter(item => typeof item.identifier === 'string' && validIdentifier.test(item.identifier))
+      .map(item => ({identifier:item.identifier,title:clean(list(item.title)[0]) || item.identifier,mediaType:item.mediatype}))
+    const more = page * rows < response.numFound
+    if (!extensions.length) return {items,more}
+    const matching:typeof items = []
+    let failures = 0
+    for (let start = 0; start < items.length; start += 4) {
+      signal?.throwIfAborted()
+      const checked = await Promise.all(items.slice(start,start+4).map(async item => {
+        try {
+          const files = await this.listItemFiles(item.identifier,signal)
+          return files.some(file => matchesExtension(file.path,extensions)) ? item : undefined
+        } catch {
+          signal?.throwIfAborted()
+          failures++
+          return undefined
+        }
+      }))
+      for (const item of checked) if (item) matching.push(item)
+    }
+    if (items.length && failures === items.length) throw new Error('The Archive file listings could not be checked.')
+    return {items:matching,more}
   }
 
   async listItemFiles(identifier: string, signal?: AbortSignal): Promise<ArchiveFileEntry[]> {

@@ -154,7 +154,7 @@ export function Addons({settings, save}: {settings:AddonSettings; save:(value:Ad
               <textarea rows={5} value={lines} onChange={event => setLines(event.target.value)} spellCheck={false}/>
             </label>
             <label className="field"><span>Search tags, one per line</span>
-              <textarea rows={3} value={tags} onChange={event => setTags(event.target.value)}/>
+              <textarea rows={3} value={tags} onChange={event => setTags(event.target.value)} placeholder="My tag | pdf, epub"/>
             </label>
             <label className="field"><span>System for these items</span>
               <select value={system ?? ''} onChange={event => setSystem((event.target.value || undefined) as System | undefined)}>

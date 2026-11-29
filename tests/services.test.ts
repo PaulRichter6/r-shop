@@ -5,9 +5,35 @@ import { activeCollections, activeSearchTags, createAddon, installAddon, parseAd
 import { systems } from '../src/types.ts'
 import { TorboxService, TorboxTransportError, selectTorrentFile } from '../src/services/torbox.ts'
 import { SteamGridArtwork } from '../src/services/steamgriddb.ts'
+import { matchesExtension, parseSearchTag } from '../src/services/search-tags.ts'
 
 const target = {path:'Games/Sample (USA) (En,Fr).gba', region:'USA', languages:['En','Fr'], size:24}
 const torrentUrl = 'https://archive.org/download/sample/sample_archive.torrent'
+
+test('Extension tags retain an independent name and match only final suffixes', () => {
+  const tag = parseSearchTag({name:' My downloads ',extensions:['nsp','.XCI','NSP']})
+  assert.deepEqual(tag,{name:'My downloads',extensions:['nsp','xci']})
+  assert.deepEqual(parseSearchTag('Legacy shortcut'),{name:'Legacy shortcut'})
+  assert.equal(matchesExtension('games/title.NSP',tag.extensions!),true)
+  assert.equal(matchesExtension('games/title.nsp.zip',tag.extensions!),false)
+  assert.equal(matchesExtension('games.nsp/README',tag.extensions!),false)
+  assert.throws(() => parseSearchTag({name:'Invalid',extensions:['*.nsp']}))
+  const pack = parseAddon(JSON.stringify({schemaVersion:1,id:'extensions',name:'Extension tags',tags:[tag,'Old tag']}))
+  assert.deepEqual(pack.tags,[tag,'Old tag'])
+})
+
+test('Archive checks file listings for extension tags, including pasted item links', async () => {
+  const archive = new InternetArchiveService(async input => {
+    const url = new URL(String(input))
+    if (url.pathname === '/advancedsearch.php')
+      return Response.json({response:{numFound:2,docs:[{identifier:'sample'},{identifier:'other'}]}})
+    const mixed = url.pathname === '/metadata/sample'
+    return Response.json({metadata:{title:'Sample'},files:mixed
+      ? [{name:'nested/document.PDF'},{name:'document.epub'}] : [{name:'document.pdf.zip'},{name:'private.pdf',private:true}]})
+  })
+  assert.deepEqual((await archive.searchItems('sample',1,true,undefined,['pdf'])).items.map(item => item.identifier),['sample'])
+  assert.equal((await archive.searchItems('https://archive.org/details/other',1,false,undefined,['pdf'])).items.length,0)
+})
 
 test('Game pages combine Archive listings and expose a next page only when another game exists', async () => {
   const searches:number[] = []

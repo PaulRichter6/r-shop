@@ -2,7 +2,7 @@
 
 **An Internet Archive downloader for Android handhelds.** Search the Archive, open an item, and choose the files to save. Use touch or a controller to browse. On compatible dual-screen devices, the second screen shows a game preview or download status.
 
-[Download Alpha 1.02 for Android](https://github.com/PaulRichter6/r-shop/releases/tag/alpha-1.02-public) · [Report a bug](https://github.com/PaulRichter6/r-shop/issues/new)
+[Download Alpha 1.03 for Android](https://github.com/PaulRichter6/r-shop/releases/tag/alpha-1.03-public) · [Report a bug](https://github.com/PaulRichter6/r-shop/issues/new)
 
 <p>
   <img src="docs/screenshots/android-home.png" alt="r Shop home screen" width="240">
@@ -17,14 +17,14 @@
 ## What you can do
 
 - **Search or paste an Archive link.** Browse public files across media types, filter an item's file list, and select individual downloads. PDFs, audio, video, and other public files download directly without a provider account.
-- **Save search tags.** Add your own shortcuts from Home and apply them as filters in Archive search.
+- **Save search tags.** Add your own named shortcuts from Home and apply them as filters in Archive search. Optional file extensions are matched against the final suffix of public filenames.
 - **Use handheld controls.** Navigate with the D-pad or left stick, select with A, go back with B, and jump to search with Y. Touch works throughout the app. Settings has light and dark themes and separate volume controls for music and effects.
 - **Use a second screen.** On Android devices that expose a compatible secondary display, r Shop can show game details while browsing and job status while the Downloads panel is open. You can turn the preview off in Settings.
 - **Track your downloads.** See progress and speed in the queue and cancel active transfers. Select a destination through Android's folder picker.
 
 ## Install on Android
 
-1. Download the APK from the [Alpha 1.02 release](https://github.com/PaulRichter6/r-shop/releases/tag/alpha-1.02-public). It requires Android 9 or newer.
+1. Download the APK from the [Alpha 1.03 release](https://github.com/PaulRichter6/r-shop/releases/tag/alpha-1.03-public). It requires Android 9 or newer.
 2. Open the APK and allow installation from the app you used to open it if Android asks.
 3. In r Shop, open **Settings → Download storage**, choose a writable folder, and save. By default, files selected in **Archive → Files** go into its `archive` subfolder. Enable **Ask where to save each download** to choose a specific folder for every new download. Resuming uses the folder originally selected for that download.
 

@@ -1,10 +1,10 @@
 import { Archive, ArrowDownToLine, ArrowLeft, ArrowRight, House, MonitorUp, LoaderCircle, Moon, PackagePlus, Search, Settings2, Sun, X } from 'lucide-react'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { GameCard } from './components/Storefront.tsx'
 import { Downloads, GameDetail, Preferences } from './components/Panels.tsx'
 import { useController } from './hooks/use-controller.ts'
 import { useAudio } from './hooks/use-audio.ts'
-import { Home, readSearchTags, searchTagStorage } from './components/Home.tsx'
+import { Home, readPersonalTags, readSearchTags, searchTagStorage } from './components/Home.tsx'
 import { Addons } from './components/Addons.tsx'
 import { ArchiveFiles } from './components/ArchiveFiles.tsx'
 import { StartupIntro } from './components/StartupIntro.tsx'
@@ -14,9 +14,11 @@ import { InternetArchiveService } from './services/internet-archive.ts'
 import { activeCollections, activeSearchTags, readAddons, writeAddons, type AddonSettings } from './services/addons.ts'
 import { defaults, systems, type ArchiveItem, type ArchiveResult, type AudioSettings, type DownloadJob, type Game, type Settings } from './types.ts'
 import { aliases, normalize } from './services/names.ts'
+import { parseSearchTag, type SearchTag } from './services/search-tags.ts'
 
 const archive = new InternetArchiveService()
 const hiddenTagStorage = 'r-shop-hidden-addon-tags-v1'
+const noExtensions:string[] = []
 const systemForTag = (tag:string | undefined) => tag ? systems.find(system =>
   normalize(system) === normalize(tag) || aliases[system].includes(normalize(tag))) : undefined
 const getSettings = (): Settings => {
@@ -34,13 +36,15 @@ export default function App() {
   const [filesLoading,setFilesLoading] = useState(false)
   const [addonSettings,setAddonSettings] = useState(readAddons)
   const [intro,setIntro] = useState(() => !matchMedia('(prefers-reduced-motion: reduce)').matches)
-  const [personalTags,setPersonalTags] = useState(readSearchTags)
+  const [personalTags,setPersonalTags] = useState(readPersonalTags)
   const [hiddenTags,setHiddenTags] = useState(() => readSearchTags(hiddenTagStorage,512))
-  const importedTags = activeSearchTags(addonSettings)
-  const tags = [...new Map([...importedTags.filter(entry => !hiddenTags.includes(entry.toLowerCase())), ...personalTags]
-    .map(entry => [entry.toLowerCase(),entry])).values()]
+  const tagMap = useMemo(() => {
+    const imported = activeSearchTags(addonSettings).map(parseSearchTag).filter(entry => !hiddenTags.includes(entry.name.toLowerCase()))
+    return new Map([...imported,...personalTags].map(entry => [entry.name.toLowerCase(),entry]))
+  }, [addonSettings,hiddenTags,personalTags])
+  const tags = [...tagMap.values()].map(entry => entry.name)
   const [tag,setTag] = useState<string>()
-  const system = systemForTag(tag)
+  const selectedTag = tag ? tagMap.get(tag.toLowerCase()) : undefined
   const [query,setQuery] = useState('')
   const [page,setPage] = useState(1)
   const [result,setResult] = useState<ArchiveResult>()
@@ -55,9 +59,13 @@ export default function App() {
   const search = useRef<HTMLInputElement>(null)
   const isArchive = view === 'archive' || (view === 'home' && (query.trim().length > 0 || !!tag))
   const gameSearch = isArchive && archiveMode === 'games'
-  const activeTag = /^https:\/\//i.test(query.trim()) ? undefined : tag
-  const fileQuery = [activeTag,query].filter(Boolean).join(' ')
-  const gameQuery = [system ? undefined : activeTag,query].filter(Boolean).join(' ')
+  const directLink = /^https:\/\//i.test(query.trim())
+  const activeTag = selectedTag?.name
+  const extensions = selectedTag?.extensions ?? noExtensions
+  const system = !extensions.length ? systemForTag(activeTag) : undefined
+  const tagTerm = selectedTag?.query ?? (extensions.length ? undefined : activeTag)
+  const fileQuery = directLink ? query : [tagTerm,query].filter(Boolean).join(' ')
+  const gameQuery = directLink ? query : [system ? undefined : tagTerm,query].filter(Boolean).join(' ')
   const hasSearchSources = addonSettings.archiveEnabled || addonSettings.installed.some(entry => entry.enabled)
   const close = useCallback(() => setPanel(undefined), [])
   const finishIntro = useCallback(() => setIntro(false), [])
@@ -109,7 +117,7 @@ export default function App() {
     setResult(undefined)
     setSearchError('')
     const timer = setTimeout(() => {
-      const input = {query:gameQuery,system:activeTag ? system : undefined,page,general:addonSettings.archiveEnabled,collections:activeCollections(addonSettings)}
+      const input = {query:gameQuery,system,page,general:addonSettings.archiveEnabled,collections:activeCollections(addonSettings)}
       const progress = (value:ArchiveResult) => {if (!controller.signal.aborted) setResult(value)}
       const request = window.cartridge ? window.cartridge.search(input,progress) : archive.search(input,controller.signal,progress)
       void request.then(value => {if (!controller.signal.aborted) setResult(value)}).catch(() => {
@@ -117,7 +125,7 @@ export default function App() {
       }).finally(() => {if (!controller.signal.aborted) setLoading(false)})
     }, 160)
     return () => {clearTimeout(timer);controller.abort()}
-  }, [gameSearch,gameQuery,activeTag,system,page,retry,addonSettings])
+  }, [gameSearch,gameQuery,extensions,system,page,retry,addonSettings])
   const save = async (value:Settings, key?:string) => {
     if (window.cartridge) setSettings(await window.cartridge.saveSettings(value,key))
     else {localStorage.setItem('cartridge-preferences',JSON.stringify(value));setSettings(value)}
@@ -126,7 +134,7 @@ export default function App() {
   const navigate = (target: typeof view, selected?:string) => {
     setView(target);setQuery('');setTag(selected);setPage(1);setPreview(undefined)
     setArchiveItem(undefined)
-    setArchiveMode(systemForTag(selected) ? 'games' : 'files')
+    setArchiveMode(selected && !tagMap.get(selected.toLowerCase())?.extensions?.length && systemForTag(selected) ? 'games' : 'files')
     window.scrollTo({top:0})
   }
   const changeQuery = (value:string) => {
@@ -135,11 +143,11 @@ export default function App() {
     setQuery(value);setPage(1)
   }
   const saveAddons = (value:AddonSettings) => {writeAddons(value);setAddonSettings(value)}
-  const saveTags = (value:string[]) => {localStorage.setItem(searchTagStorage,JSON.stringify(value));setPersonalTags(value)}
+  const saveTags = (value:SearchTag[]) => {localStorage.setItem(searchTagStorage,JSON.stringify(value));setPersonalTags(value)}
   const removeTag = (name:string) => {
     const key = name.toLowerCase()
-    saveTags(personalTags.filter(entry => entry.toLowerCase() !== key))
-    if (importedTags.some(entry => entry.toLowerCase() === key) && !hiddenTags.includes(key)) {
+    saveTags(personalTags.filter(entry => entry.name.toLowerCase() !== key))
+    if (activeSearchTags(addonSettings).some(entry => parseSearchTag(entry).name.toLowerCase() === key) && !hiddenTags.includes(key)) {
       const updated = [...hiddenTags,key]
       localStorage.setItem(hiddenTagStorage,JSON.stringify(updated))
       setHiddenTags(updated)
@@ -188,12 +196,16 @@ export default function App() {
         </nav>
         {isArchive && <div className="filters" role="group" aria-label="Archive search mode">
           <button aria-pressed={archiveMode === 'files'} onClick={() => {setArchiveMode('files');setPage(1)}}>Files</button>
-          <button aria-pressed={archiveMode === 'games'} onClick={() => {setArchiveMode('games');setArchiveItem(undefined);setPage(1)}}>Games</button>
+          {!extensions.length && <button aria-pressed={archiveMode === 'games'} onClick={() => {setArchiveMode('games');setArchiveItem(undefined);setPage(1)}}>Games</button>}
         </div>}
-        {isArchive && tags.length > 0 && !/^https:\/\//i.test(query.trim()) && <div className="filters" role="group" aria-label="Filter by search tag">
+        {isArchive && tags.length > 0 && <div className="filters" role="group" aria-label="Filter by search tag">
           <button aria-pressed={!tag} onClick={() => {setTag(undefined);setArchiveItem(undefined);setPage(1)}}>All results</button>
           {tags.map(entry => <button aria-pressed={tag === entry} key={entry}
-            onClick={() => {setTag(tag === entry ? undefined : entry);setArchiveItem(undefined);setPage(1)}}>{entry}</button>)}
+            onClick={() => {
+              const next = tag === entry ? undefined : entry
+              if (next && tagMap.get(next.toLowerCase())?.extensions?.length) setArchiveMode('files')
+              setTag(next);setArchiveItem(undefined);setPage(1)
+            }}>{entry}</button>)}
         </div>}
       </div>
 
@@ -202,7 +214,8 @@ export default function App() {
         downloads={() => setPanel('downloads')} jobs={jobs}/>}
       {view === 'addons' && <Addons settings={addonSettings} save={saveAddons}/>}
 
-      {isArchive && !gameSearch && <ArchiveFiles key={fileQuery.trim()} query={fileQuery} enabled={addonSettings.archiveEnabled}
+      {isArchive && !gameSearch && <ArchiveFiles key={JSON.stringify([fileQuery.trim(),extensions])} query={fileQuery}
+        extensions={extensions} tagName={activeTag} enabled={addonSettings.archiveEnabled}
         item={archiveItem} selectItem={setArchiveItem}
         progress={setFilesLoading} hasFolder={!!settings.directory || settings.askDownloadFolder === true}
         configure={() => setPanel('settings')} queued={() => setPanel('downloads')}/>}

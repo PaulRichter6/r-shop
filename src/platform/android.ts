@@ -212,7 +212,7 @@ export function installAndroidApi() {
       })
   }
   const api: DesktopApi = {
-    archiveItems:(query,page,enabled,signal) => archive.searchItems(query,page,enabled,signal),
+    archiveItems:(query,page,enabled,signal,extensions) => archive.searchItems(query,page,enabled,signal,extensions),
     archiveFiles:(identifier,signal) => archive.listItemFiles(identifier,signal),
     enqueueArchive,
     resume:async id => {

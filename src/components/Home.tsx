@@ -2,8 +2,17 @@ import { ArrowRight, Plus, Tag, X } from 'lucide-react'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import type { DownloadJob } from '../types.ts'
 import { JobProgress, ShopBag } from './Ui.tsx'
+import { parseSearchTag, type SearchTag as TagDefinition } from '../services/search-tags.ts'
 
 export const searchTagStorage = 'r-shop-search-tags-v1'
+export function readPersonalTags(): TagDefinition[] {
+  try {
+    const saved:unknown = JSON.parse(localStorage.getItem(searchTagStorage) ?? '[]')
+    return Array.isArray(saved) ? saved.slice(0,24).flatMap(entry => {
+      try {return [parseSearchTag(entry)]} catch {return []}
+    }) : []
+  } catch {return []}
+}
 export function readSearchTags(key = searchTagStorage, limit = 24): string[] {
   try {
     const saved:unknown = JSON.parse(localStorage.getItem(key) ?? '[]')
@@ -57,19 +66,25 @@ function SearchTag({tag,open,remove}: {tag:string;open:()=>void;remove:()=>void}
 
 export function Home({browse, downloads, jobs, tags, personalCount, addTag, removeTag}: {
   browse:(tag?:string)=>void; downloads:()=>void; jobs:DownloadJob[]
-  tags:string[]; personalCount:number; addTag:(tag:string)=>void; removeTag:(tag:string)=>void
+  tags:string[]; personalCount:number; addTag:(tag:TagDefinition)=>void; removeTag:(tag:string)=>void
 }) {
   const recent = jobs.slice(-3).reverse()
   const [editing,setEditing] = useState(false)
   const [name,setName] = useState('')
+  const [extensions,setExtensions] = useState('')
   const [error,setError] = useState('')
   const add = (event:FormEvent) => {
     event.preventDefault()
-    const tag = name.trim().replace(/\s+/g,' ')
-    if (!tag || !/[\p{L}\p{N}]/u.test(tag)) {setError('Enter a tag with at least one letter or number.');return}
-    if (tags.some(entry => entry.toLowerCase() === tag.toLowerCase())) {setError('This tag already exists.');return}
-    addTag(tag)
+    try {
+      const tag = parseSearchTag({name,extensions:extensions.split(/[\s,;]+/).filter(Boolean)})
+      if (tags.some(entry => entry.toLowerCase() === tag.name.toLowerCase())) throw new Error('This tag already exists.')
+      addTag(tag)
+    } catch (error) {
+      setError(error instanceof Error ? error.message : 'Could not save this tag.')
+      return
+    }
     setName('')
+    setExtensions('')
     setError('')
     setEditing(false)
   }
@@ -92,6 +107,9 @@ export function Home({browse, downloads, jobs, tags, personalCount, addTag, remo
       {editing && <form className="addon-form" onSubmit={add}>
         <label className="field"><span>Tag name</span>
           <input autoFocus value={name} onChange={event => setName(event.target.value)} maxLength={40} required/>
+        </label>
+        <label className="field"><span>File extensions (optional)</span>
+          <input value={extensions} onChange={event => setExtensions(event.target.value)} placeholder="nsp, xci …" maxLength={285}/>
         </label>
         {error && <p className="error" role="alert">{error}</p>}
         <div className="row-actions"><button className="primary" type="submit">Save tag</button>

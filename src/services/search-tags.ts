@@ -1,0 +1,27 @@
+export interface SearchTag {
+  name:string
+  extensions?:string[]
+  query?:string
+}
+
+export function parseSearchTag(value:unknown):SearchTag {
+  const tag = typeof value === 'string' ? {name:value} : value as Partial<SearchTag> | null
+  if (!tag || typeof tag.name !== 'string' || tag.name.trim().length > 40 || !/[\p{L}\p{N}]/u.test(tag.name))
+    throw new Error('Enter a tag name of up to 40 characters.')
+  const name = tag.name.trim().replace(/\s+/g,' ')
+  const input = tag.extensions ?? []
+  if (!Array.isArray(input) || input.length > 16 || input.some(value => typeof value !== 'string' || !/^\.?[a-z0-9]{1,16}$/i.test(value.trim())))
+    throw new Error('Enter up to 16 file extensions, such as nsp or pdf.')
+  const extensions = [...new Set(input.map(value => value.trim().toLowerCase().replace(/^\./,'')))]
+  if (tag.query !== undefined && (typeof tag.query !== 'string' || tag.query.trim().length > 120))
+    throw new Error('A tag search term can contain up to 120 characters.')
+  const query = tag.query?.trim()
+  return {name,...(extensions.length ? {extensions} : {}),...(query ? {query} : {})}
+}
+
+export function matchesExtension(path:string, extensions:readonly string[]) {
+  if (!extensions.length) return true
+  const name = path.split('/').at(-1)!
+  const dot = name.lastIndexOf('.')
+  return dot > 0 && extensions.includes(name.slice(dot+1).toLowerCase())
+}
