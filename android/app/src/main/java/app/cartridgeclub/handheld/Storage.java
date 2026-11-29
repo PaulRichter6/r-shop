@@ -10,11 +10,14 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.io.File;
+import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.io.RandomAccessFile;
 import java.net.URL;
+import java.nio.charset.StandardCharsets;
 import java.util.HashSet;
 import java.util.Arrays;
 import java.util.Locale;
@@ -22,6 +25,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.regex.Pattern;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
 import javax.net.ssl.HttpsURLConnection;
@@ -29,6 +33,7 @@ import javax.net.ssl.HttpsURLConnection;
 final class Storage {
     private static final String DIRECTORY = DocumentsContract.Document.MIME_TYPE_DIR;
     private static final long MAX_EXTRACTED = 32L * 1024 * 1024 * 1024;
+    private static final Pattern RANGE = Pattern.compile("bytes (\\d+)-(\\d+)/(\\d+)");
     private final MainActivity activity;
     private final ContentResolver resolver;
     private final Set<String> cancelled = ConcurrentHashMap.newKeySet();
@@ -47,7 +52,7 @@ final class Storage {
     }
     void close() {
         closed = true;
-        for (String id : transfers.keySet()) cancel(id);
+        for (HttpsURLConnection connection : transfers.values()) connection.disconnect();
     }
     private void check(String id) throws IOException {
         if (closed || cancelled.contains(id) || Thread.currentThread().isInterrupted()) throw new IOException("Download cancelled.");
@@ -55,16 +60,20 @@ final class Storage {
 
     void download(JSONObject input, URL url, Uri tree, boolean archive) throws Exception {
         String id = input.getString("id");
+        if (!id.equals(UUID.fromString(id).toString())) throw new IOException("Invalid download ID.");
         String folder = archive ? "archive" : input.getString("folder");
         String name = safeName(input.getString("name"));
         if (!archive && !Arrays.asList("nes","snes","n64","gc","wii","gba","nds","3ds").contains(folder)) throw new IOException("Invalid console folder.");
         long expected = input.optLong("size", -1);
-        File staged = File.createTempFile("transfer-", ".part", activity.getCacheDir());
+        File staging = new File(activity.getNoBackupFilesDir(), "transfers");
+        if (!staging.isDirectory() && !staging.mkdirs()) throw new IOException("Could not open the download staging folder.");
+        File staged = new File(staging, id + ".part");
+        File validator = new File(staging, id + ".etag");
         Uri created = null;
         boolean complete = false;
         try {
             check(id);
-            downloadFile(id, url, staged, expected, archive);
+            downloadFile(id, url, staged, validator, expected, archive);
             check(id);
             Uri root = DocumentsContract.buildDocumentUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree));
             Uri console = findChild(tree, root, folder);
@@ -93,18 +102,35 @@ final class Storage {
                 try { DocumentsContract.deleteDocument(resolver, created); }
                 catch (Exception ignored) {}
             }
-            staged.delete();
+            if (complete || cancelled.contains(id)) {
+                staged.delete();
+                validator.delete();
+            }
             cancelled.remove(id);
         }
     }
 
-    private void downloadFile(String id, URL url, File staged, long expected, boolean archive) throws Exception {
+    private void downloadFile(String id, URL url, File staged, File validator, long expected, boolean archive) throws Exception {
+        String tag = "";
+        if (validator.isFile() && validator.length() <= 1024) {
+            try (FileInputStream in = new FileInputStream(validator)) {
+                byte[] content = new byte[(int) validator.length()];
+                new java.io.DataInputStream(in).readFully(content);
+                tag = new String(content, StandardCharsets.UTF_8);
+            }
+        }
+        long offset = tag.startsWith("\"") && tag.endsWith("\"") ? staged.length() : 0;
         for (int redirect = 0; redirect < 6; redirect++) {
             if (!"https".equals(url.getProtocol()) || url.getUserInfo() != null) throw new IOException("Invalid HTTPS download.");
             String host = url.getHost().toLowerCase(Locale.ROOT);
             if (archive && ((!host.equals("archive.org") && !host.endsWith(".archive.org")) ||
                 (url.getPort() != -1 && url.getPort() != 443))) throw new IOException("Internet Archive sent an unsupported redirect.");
             HttpsURLConnection connection = NativeBridge.connect(url);
+            connection.setRequestProperty("Accept-Encoding", "identity");
+            if (offset > 0) {
+                connection.setRequestProperty("Range", "bytes=" + offset + "-");
+                connection.setRequestProperty("If-Range", tag);
+            }
             transfers.put(id, connection);
             try {
                 check(id);
@@ -114,25 +140,58 @@ final class Storage {
                     url = new URL(url, location);
                     continue;
                 }
-                if (status != 200) throw new IOException("The download server returned HTTP " + status + ".");
+                if (status == 416 && offset > 0) {
+                    offset = 0;
+                    continue;
+                }
+                if (status != 200 && status != 206) throw new IOException("The download server returned HTTP " + status + ".");
                 long declared = connection.getContentLengthLong();
-                long total = declared > 0 ? declared : expected;
+                long total;
+                String responseTag = connection.getHeaderField("ETag");
+                if (status == 206) {
+                    String header = connection.getHeaderField("Content-Range");
+                    var range = RANGE.matcher(header == null ? "" : header);
+                    if (offset > 0 && !tag.equals(responseTag)) {
+                        offset = 0;
+                        continue;
+                    }
+                    if (offset <= 0 || !range.matches() || Long.parseLong(range.group(1)) != offset)
+                        throw new IOException("The server returned an invalid resume range.");
+                    total = Long.parseLong(range.group(3));
+                    if (total <= offset || Long.parseLong(range.group(2)) != total - 1 ||
+                        (declared >= 0 && declared != total - offset)) throw new IOException("The server returned an incomplete resume range.");
+                } else {
+                    offset = 0;
+                    total = declared >= 0 ? declared : expected;
+                }
+                if (total > MAX_EXTRACTED || (expected >= 0 && total >= 0 && expected != total))
+                    throw new IOException("The payload size differs from the file listing.");
                 long time = android.os.SystemClock.elapsedRealtime();
-                long lastBytes = 0;
-                long bytes = 0;
-                try (InputStream in = connection.getInputStream(); OutputStream out = new FileOutputStream(staged)) {
-                    byte[] buffer = new byte[64 * 1024];
-                    int read;
-                    while ((read = in.read(buffer)) != -1) {
-                        check(id);
-                        bytes += read;
-                        if ((total > 0 && bytes > total) || bytes > MAX_EXTRACTED) throw new IOException("The transfer exceeds the expected size.");
-                        out.write(buffer, 0, read);
-                        long now = android.os.SystemClock.elapsedRealtime();
-                        if (now - time >= 300) {
-                            progress(id, "downloading", total > 0 ? (double)bytes / total : -1, (bytes - lastBytes) * 1000 / (now - time));
-                            time = now;
-                            lastBytes = bytes;
+                long lastBytes = offset;
+                long bytes = offset;
+                if (offset > 0) progress(id, "downloading", (double) offset / total, -1);
+                try (RandomAccessFile out = new RandomAccessFile(staged, "rw")) {
+                    if (offset == 0) {
+                        out.setLength(0);
+                        try (FileOutputStream marker = new FileOutputStream(validator)) {
+                            if (responseTag != null) marker.write(responseTag.getBytes(StandardCharsets.UTF_8));
+                        }
+                    }
+                    out.seek(offset);
+                    try (InputStream in = connection.getInputStream()) {
+                        byte[] buffer = new byte[64 * 1024];
+                        int read;
+                        while ((read = in.read(buffer)) != -1) {
+                            check(id);
+                            bytes += read;
+                            if ((total >= 0 && bytes > total) || bytes > MAX_EXTRACTED) throw new IOException("The transfer exceeds the expected size.");
+                            out.write(buffer, 0, read);
+                            long now = android.os.SystemClock.elapsedRealtime();
+                            if (now - time >= 300) {
+                                progress(id, "downloading", total > 0 ? (double)bytes / total : -1, (bytes - lastBytes) * 1000 / (now - time));
+                                time = now;
+                                lastBytes = bytes;
+                            }
                         }
                     }
                 }

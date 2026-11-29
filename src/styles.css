@@ -147,7 +147,7 @@ svg.lucide {
   background: var(--orange-wash);
 }
 .brand-icon, .tile-icon { flex: none; }
-.brand-icon { color: var(--on-orange); background: var(--orange); }
+.brand-icon { color: #de5800; background: #fff; }
 .search {
   display: flex;
   align-items: center;
@@ -595,31 +595,14 @@ svg.lucide {
   border-radius: 50%;
   background: var(--orange-wash);
 }
-.shop-mark-orbit {
-  position: absolute;
-  inset: 9%;
-  border: 1px solid color-mix(in srgb,var(--orange-ink) 28%, transparent);
-  border-radius: 50%;
-}
-.shop-mark-orbit::after {
-  content: "";
-  position: absolute;
-  width: 10%;
-  aspect-ratio: 1;
-  top: 9%;
-  right: 9%;
-  border-radius: 50%;
-  background: var(--orange);
-}
 .shop-mark-tile {
   display: grid;
   place-items: center;
   width: 56%;
   aspect-ratio: 1;
   border-radius: 24%;
-  color: var(--on-orange);
-  background: var(--orange);
-  box-shadow: inset 0 -4px #773b2039, inset 0 2px #fff7, 0 8px 16px #3a1a231a;
+  color: #de5800;
+  background: #fff;
   transform: rotate(-8deg);
 }
 .shop-mark-tile svg { width: 52%; height: 52%; }
@@ -669,10 +652,8 @@ svg.lucide {
   animation: startup-label .62s .13s var(--ease) both;
 }
 .startup-intro .shop-mark { --mark-size: clamp(128px, 48vmin, 228px); animation: startup-label .64s var(--ease) both; }
-.startup-intro .shop-mark-orbit { animation: startup-orbit 1.25s var(--ease) both; }
 .startup-intro .shop-mark-tile { animation: startup-tile .72s var(--ease) both; }
 @keyframes startup-label { from { opacity: 0; transform: translateY(12px); } }
-@keyframes startup-orbit { from { transform: rotate(-125deg); opacity: 0; } to { transform: rotate(0); opacity: 1; } }
 @keyframes startup-tile {
   from { opacity: 0; transform: rotate(-48deg) scale(.68); }
   65% { opacity: 1; transform: rotate(4deg) scale(1.04); }
@@ -725,35 +706,8 @@ body, .startup-intro {
   background-size: 34px 34px;
 }
 .top { border-block-end: 2px solid var(--orange); box-shadow: none; }
-.brand-icon { border-radius: 9px; box-shadow: inset 0 -2px #7d36132e; }
-.rshop-bag {
-  position: relative;
-  display: inline-grid;
-  align-items: center;
-  justify-items: center;
-  box-sizing: border-box;
-  width: 1.16em;
-  height: .91em;
-  margin-top: .18em;
-  border: .09em solid currentColor;
-  border-radius: .11em .11em .18em .18em;
-  font-family: "Nunito Variable", system-ui, sans-serif;
-  font-size: 17px;
-  font-weight: 900;
-  line-height: .7;
-}
-.rshop-bag::before {
-  content: "";
-  box-sizing: border-box;
-  position: absolute;
-  bottom: 100%;
-  width: .49em;
-  height: .29em;
-  border: .075em solid currentColor;
-  border-bottom: 0;
-  border-radius: 55% 55% 0 0;
-}
-.shop-mark-tile .rshop-bag { font-size: calc(var(--mark-size,160px) * .25); }
+.brand-icon { border-radius: 9px; }
+.brand-icon .rshop-bag { width: 74%; height: 74%; }
 .home-banner { box-shadow: inset 0 3px var(--orange-wash); }
 .home-system { min-height: 64px; }
 .home-system .tile-icon { background: var(--orange-wash); }

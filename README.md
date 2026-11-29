@@ -2,7 +2,7 @@
 
 **An Internet Archive downloader for Android handhelds.** Search the Archive, open an item, and choose the files to save. Use touch or a controller to browse. On compatible dual-screen devices, the second screen shows a game preview or download status.
 
-[Download Alpha 1.01 for Android](https://github.com/PaulRichter6/r-shop/releases/tag/alpha-1.01) · [Report a bug](https://github.com/PaulRichter6/r-shop/issues/new)
+[Download Alpha 1.02 for Android](https://github.com/PaulRichter6/r-shop/releases/tag/alpha-1.02) · [Report a bug](https://github.com/PaulRichter6/r-shop/issues/new)
 
 <p>
   <img src="docs/screenshots/android-home.png" alt="R Shop home screen" width="240">
@@ -18,11 +18,13 @@
 
 ## Install on Android
 
-1. Download the APK from the [Alpha 1.01 release](https://github.com/PaulRichter6/r-shop/releases/tag/alpha-1.01). It requires Android 9 or newer.
+1. Download the APK from the [Alpha 1.02 release](https://github.com/PaulRichter6/r-shop/releases/tag/alpha-1.02). It requires Android 9 or newer.
 2. Open the APK and allow installation from the app you used to open it if Android asks.
 3. In R Shop, open **Settings → Download storage**, choose a writable folder, and save. Files selected in **Archive → Files** go into its `archive` subfolder.
 
-Keep R Shop open until your transfers finish. The queue is session-based, and direct transfers do not resume after the app closes. Borrow-only items and files that require an Archive login are outside this release. This alpha uses a debug-signed APK. Updates require an APK signed with the same key.
+Keep R Shop open during transfers. In Alpha 1.02, unfinished Android downloads stay in the queue across restarts. Choose **Resume** to continue when the server supports byte ranges and provides a matching strong ETag. Otherwise R Shop starts the transfer over. Borrow-only items and files that require an Archive login are outside this release.
+
+Install updates over the existing app to keep settings, saved folder access, add-ons and the encrypted TorBox key. The APK must have the same Android package ID and signing certificate as the installed version. Uninstalling or clearing app storage removes local settings.
 
 <details>
 <summary>Optional game browsing and TorBox</summary>

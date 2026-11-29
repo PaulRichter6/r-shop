@@ -20,6 +20,8 @@ export interface PreviewState {
   theme?: Settings['theme']
 }
 type Listener = (job: DownloadJob) => void
+type DownloadSource = {identifier:string; path:string; system?:System; extract?:boolean}
+const queueKey = 'r-shop-download-queue-v1'
 
 export const isAndroid = () => Boolean(window.CartridgeNative)
 export const secondDisplayPage = () => new URLSearchParams(location.search).get('display') === 'preview'
@@ -93,10 +95,21 @@ export function installAndroidApi() {
   const artwork = new LibretroArtwork()
   const listeners = new Set<Listener>()
   const jobs = new Map<string, DownloadJob>()
+  const sources = new Map<string, DownloadSource>()
+  try {
+    const saved = JSON.parse(localStorage.getItem(queueKey) ?? '[]') as {job:DownloadJob;source:DownloadSource}[]
+    for (const {job,source} of saved) {
+      if (!job?.id || !source?.identifier || !source.path) continue
+      sources.set(job.id,source)
+      jobs.set(job.id,{...job,status:'failed',message:job.message ?? 'Interrupted. Resume to continue.'})
+    }
+  } catch {}
   const cancellations = new Map<string, AbortController>()
   const transfers = new Set<string>()
   let currentSearch: AbortController | undefined
   let queue = Promise.resolve()
+  const persistQueue = () => localStorage.setItem(queueKey,JSON.stringify(
+    [...sources].map(([id,source]) => ({job:jobs.get(id),source}))))
   const getSettings = async (): Promise<Settings> => ({...defaults,...await call<Partial<Settings>>('get')})
   const update = (job:DownloadJob, changes:Partial<DownloadJob>) => {
     Object.assign(job,changes)
@@ -107,7 +120,7 @@ export function installAndroidApi() {
     const job = jobs.get(id)
     if (job && transfers.has(id)) update(job,{status,progress,speed})
   })
-  async function enqueue(identifier:string, system:System, path:string) {
+  async function enqueue(identifier:string, system:System, path:string, existingId?:string, extract?:boolean) {
     const settings = await getSettings()
     if (settings.provider !== 'TorBox' || !settings.keySaved || !settings.directory) throw new Error('Save a TorBox key and ROM folder first.')
     const games = await archive.getGames(identifier,system,undefined,system)
@@ -115,7 +128,8 @@ export function installAndroidApi() {
     const source = game?.archive?.source
     const version = game?.archive?.versions.find(entry => entry.path === path)
     if (!game || !source || !version) throw new Error('This version has no public torrent.')
-    return schedule(game.title, async (id, signal, job) => {
+    const shouldExtract = extract ?? settings.extract
+    return schedule(game.title,{identifier,path,system,extract:shouldExtract},existingId,async (id, signal, job) => {
       update(job,{status:'caching'})
       const torrentId = await client.add(source,signal)
       const deadline = Date.now() + 2 * 60 * 60 * 1000
@@ -132,15 +146,19 @@ export function installAndroidApi() {
       update(job,{status:'downloading',progress:undefined,speed:undefined,message:undefined})
       transfers.add(id)
       await call('transfer',{ticket:url.pathname.slice(1),id,folder:folders[system],name:version.path,size:file.size ?? version.size,
-        extract:settings.extract,extensions:romExtensions[system]})
+        extract:shouldExtract,extensions:romExtensions[system]})
     })
   }
-  function schedule(title:string, transfer:(id:string, signal:AbortSignal, job:DownloadJob)=>Promise<void>) {
-    const id = ticketId()
+  function schedule(title:string, source:DownloadSource, existingId:string | undefined,
+    transfer:(id:string, signal:AbortSignal, job:DownloadJob)=>Promise<void>) {
+    const id = existingId ?? ticketId()
+    if (cancellations.has(id)) return id
     const job:DownloadJob = {id,title,status:'queued'}
     const controller = new AbortController()
     const {signal} = controller
     jobs.set(id,job)
+    sources.set(id,source)
+    persistQueue()
     cancellations.set(id,controller)
     update(job,{})
     queue = queue.then(async () => {
@@ -154,23 +172,32 @@ export function installAndroidApi() {
       } finally {
         transfers.delete(id)
         cancellations.delete(id)
+        if (job.status === 'complete' || job.status === 'cancelled') sources.delete(id)
+        persistQueue()
       }
     })
     return id
   }
-  const api: DesktopApi = {
-    archiveItems:(query,page,enabled,signal) => archive.searchItems(query,page,enabled,signal),
-    archiveFiles:(identifier,signal) => archive.listItemFiles(identifier,signal),
-    enqueueArchive:async (identifier,path) => {
+  async function enqueueArchive(identifier:string,path:string,existingId?:string) {
       if (!(await getSettings()).directory) throw new Error('Choose a download folder in Settings.')
       const file = (await archive.listItemFiles(identifier)).find(entry => entry.path === path)
       if (!file) throw new Error('This file is no longer available.')
-      return schedule(path.split('/').at(-1)!,async (id,signal,job) => {
+      return schedule(path.split('/').at(-1)!,{identifier,path},existingId,async (id,signal,job) => {
         signal.throwIfAborted()
         update(job,{status:'downloading'})
         transfers.add(id)
         await call('transfer-archive',{id,identifier,path,size:file.size})
       })
+  }
+  const api: DesktopApi = {
+    archiveItems:(query,page,enabled,signal) => archive.searchItems(query,page,enabled,signal),
+    archiveFiles:(identifier,signal) => archive.listItemFiles(identifier,signal),
+    enqueueArchive,
+    resume:async id => {
+      const source = sources.get(id)
+      if (!source || jobs.get(id)?.status !== 'failed' || cancellations.has(id)) return
+      if (source.system) await enqueue(source.identifier,source.system,source.path,id,source.extract)
+      else await enqueueArchive(source.identifier,source.path,id)
     },
     search:(input,progress) => {
       currentSearch?.abort()

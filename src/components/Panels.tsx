@@ -109,12 +109,22 @@ export function GameDetail({game, settings, close, queued, configure}: {
 }
 
 export function Downloads({jobs, close, settings}: {jobs:DownloadJob[]; close:()=>void; settings:()=>void}) {
+  const [retrying,setRetrying] = useState<string>()
+  const [resumeError,setResumeError] = useState('')
+  const resume = async (id:string) => {
+    setRetrying(id)
+    setResumeError('')
+    try { await window.cartridge?.resume?.(id) }
+    catch (error) { setResumeError(error instanceof Error ? error.message : 'Could not resume the download.') }
+    finally { setRetrying(undefined) }
+  }
   return <Overlay drawer close={close} label="Downloads">
     <PanelHeading title="Downloads" icon={ArrowDownToLine} close={close}/>
     <div className="panel-body drawer-body">
+      {resumeError && <p className="error" role="alert">{resumeError}</p>}
       {!jobs.length ? <div className="empty-download">
         <span className="tile-icon"><HardDrive aria-hidden /></span>
-        <div><h3>No downloads yet</h3><p>Open a game in the Archive to see its download options.</p></div>
+        <div><h3>No downloads yet</h3><p>Open an Archive item to see its download options.</p></div>
         <button className="soft-button" onClick={settings}><Settings2 aria-hidden />Download settings</button>
       </div> : <div className="job-list">
         {[...jobs].reverse().map(job => <article className="job" key={job.id}>
@@ -123,6 +133,8 @@ export function Downloads({jobs, close, settings}: {jobs:DownloadJob[]; close:()
             {isActiveJob(job) && <button aria-label={'Cancel ' + job.title} className="icon-button"
               onClick={() => {void window.cartridge?.cancel(job.id)}}><X aria-hidden /></button>}
             {job.status === 'complete' && <CircleCheck className="job-done" aria-hidden />}
+            {job.status === 'failed' && window.cartridge?.resume && <button className="soft-button"
+              disabled={!!retrying} onClick={() => {void resume(job.id)}}>Resume</button>}
           </div>
           <JobProgress job={job}/>
           {job.message && <p className={job.status === 'failed' ? 'error' : 'muted'}>{job.message}</p>}

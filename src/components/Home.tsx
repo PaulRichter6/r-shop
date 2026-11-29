@@ -10,7 +10,6 @@ const names: Record<System,string> = {
 
 export function ShopMark() {
   return <span className="shop-mark" aria-hidden>
-    <span className="shop-mark-orbit"/>
     <span className="shop-mark-tile"><ShopBag/></span>
   </span>
 }

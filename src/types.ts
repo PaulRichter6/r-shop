@@ -95,6 +95,7 @@ export interface DesktopApi {
   archiveItems?(query: string, page: number, enabled: boolean, signal: AbortSignal): Promise<ArchiveItemsPage>
   archiveFiles?(identifier: string, signal: AbortSignal): Promise<ArchiveFileEntry[]>
   enqueueArchive?(identifier: string, path: string): Promise<string>
+  resume?(id: string): Promise<void>
   search(input: ArchiveSearch, progress?:(result:ArchiveResult)=>void): Promise<ArchiveResult>
   cover?(game:Game): Promise<string | undefined>
   detail(game: Game): Promise<Game>
