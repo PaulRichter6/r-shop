@@ -11,11 +11,12 @@ import { StartupIntro } from './components/StartupIntro.tsx'
 import { Brand, isActiveJob } from './components/Ui.tsx'
 import { isAndroid, setSecondDisplay } from './platform/android.ts'
 import { InternetArchiveService } from './services/internet-archive.ts'
-import { activeCollections, readAddons, writeAddons, type AddonSettings } from './services/addons.ts'
+import { activeCollections, activeSearchTags, readAddons, writeAddons, type AddonSettings } from './services/addons.ts'
 import { defaults, systems, type ArchiveItem, type ArchiveResult, type AudioSettings, type DownloadJob, type Game, type Settings } from './types.ts'
 import { aliases, normalize } from './services/names.ts'
 
 const archive = new InternetArchiveService()
+const hiddenTagStorage = 'r-shop-hidden-addon-tags-v1'
 const systemForTag = (tag:string | undefined) => tag ? systems.find(system =>
   normalize(system) === normalize(tag) || aliases[system].includes(normalize(tag))) : undefined
 const getSettings = (): Settings => {
@@ -33,7 +34,11 @@ export default function App() {
   const [filesLoading,setFilesLoading] = useState(false)
   const [addonSettings,setAddonSettings] = useState(readAddons)
   const [intro,setIntro] = useState(() => !matchMedia('(prefers-reduced-motion: reduce)').matches)
-  const [tags,setTags] = useState(readSearchTags)
+  const [personalTags,setPersonalTags] = useState(readSearchTags)
+  const [hiddenTags,setHiddenTags] = useState(() => readSearchTags(hiddenTagStorage,512))
+  const importedTags = activeSearchTags(addonSettings)
+  const tags = [...new Map([...importedTags.filter(entry => !hiddenTags.includes(entry.toLowerCase())), ...personalTags]
+    .map(entry => [entry.toLowerCase(),entry])).values()]
   const [tag,setTag] = useState<string>()
   const system = systemForTag(tag)
   const [query,setQuery] = useState('')
@@ -130,7 +135,16 @@ export default function App() {
     setQuery(value);setPage(1)
   }
   const saveAddons = (value:AddonSettings) => {writeAddons(value);setAddonSettings(value)}
-  const saveTags = (value:string[]) => {localStorage.setItem(searchTagStorage,JSON.stringify(value));setTags(value)}
+  const saveTags = (value:string[]) => {localStorage.setItem(searchTagStorage,JSON.stringify(value));setPersonalTags(value)}
+  const removeTag = (name:string) => {
+    const key = name.toLowerCase()
+    saveTags(personalTags.filter(entry => entry.toLowerCase() !== key))
+    if (importedTags.some(entry => entry.toLowerCase() === key) && !hiddenTags.includes(key)) {
+      const updated = [...hiddenTags,key]
+      localStorage.setItem(hiddenTagStorage,JSON.stringify(updated))
+      setHiddenTags(updated)
+    }
+  }
   const activeJobs = jobs.filter(isActiveJob).length
   return <>
     {intro && <StartupIntro close={finishIntro}/>}
@@ -183,7 +197,8 @@ export default function App() {
         </div>}
       </div>
 
-      {view === 'home' && !isArchive && <Home browse={selected => navigate('archive',selected)} tags={tags} saveTags={saveTags}
+      {view === 'home' && !isArchive && <Home browse={selected => navigate('archive',selected)} tags={tags}
+        personalCount={personalTags.length} addTag={name => saveTags([...personalTags,name])} removeTag={removeTag}
         downloads={() => setPanel('downloads')} jobs={jobs}/>}
       {view === 'addons' && <Addons settings={addonSettings} save={saveAddons}/>}
 

@@ -1,10 +1,10 @@
-export const systems = ['NES', 'SNES', 'N64', 'GameCube', 'Wii', 'GBA', 'DS', '3DS'] as const
+export const systems = ['NES', 'SNES', 'N64', 'GameCube', 'Wii', 'GBA', 'DS', '3DS', 'Switch'] as const
 export type System = typeof systems[number]
-export const folders: Record<System, string> = { NES:'nes', SNES:'snes', N64:'n64', GameCube:'gc', Wii:'wii', GBA:'gba', DS:'nds', '3DS':'3ds' }
+export const folders: Record<System, string> = { NES:'nes', SNES:'snes', N64:'n64', GameCube:'gc', Wii:'wii', GBA:'gba', DS:'nds', '3DS':'3ds', Switch:'switch' }
 export const romExtensions: Record<System, string[]> = {
   NES:['nes', 'fds', 'unf', 'unif'], SNES:['sfc', 'smc'], N64:['z64', 'v64', 'n64'],
   GameCube:['iso', 'gcm', 'rvz', 'gcz'], Wii:['iso', 'wbfs', 'rvz', 'wia'],
-  GBA:['gba'], DS:['nds', 'dsi'], '3DS':['3ds', 'cci', 'cxi', 'cia'],
+  GBA:['gba'], DS:['nds', 'dsi'], '3DS':['3ds', 'cci', 'cxi', 'cia'], Switch:['nsp','xci','nro','nsz','xcz'],
 }
 export const regions = ['Europe', 'USA', 'World', 'Japan'] as const
 export type Region = typeof regions[number]

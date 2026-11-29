@@ -33,7 +33,7 @@ const platformNames: Record<System, string[]> = {
   N64: ['n64', 'nintendo 64'],
   GameCube: ['gamecube', 'game cube'],
   Wii: ['wii'], GBA: ['gba', 'game boy advance', 'gameboy advance'],
-  DS: ['nds', 'nintendo ds'], '3DS': ['3ds', 'nintendo 3ds'],
+  DS: ['nds', 'nintendo ds'], '3DS': ['3ds', 'nintendo 3ds'], Switch: ['nintendo switch', 'switch'],
 }
 export const aliases = platformNames
 export function identifySystem(value: string) {
@@ -42,6 +42,7 @@ export function identifySystem(value: string) {
     platformNames[system].some(name => haystack.includes(' ' + name + ' ')),
   )
   const specific = matches.filter(system => !(system === 'NES' && haystack.includes(' super famicom ')) &&
-    !(system === 'Wii' && haystack.includes(' wii u ')))
+    !(system === 'Wii' && haystack.includes(' wii u ')) &&
+    !(system === 'Switch' && haystack.includes(' switch 2 ')))
   return specific.length === 1 ? specific[0] : undefined
 }

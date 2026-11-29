@@ -63,7 +63,7 @@ final class Storage {
         if (!id.equals(UUID.fromString(id).toString())) throw new IOException("Invalid download ID.");
         String folder = archive ? "archive" : input.getString("folder");
         String name = safeName(input.getString("name"));
-        if (!archive && !Arrays.asList("nes","snes","n64","gc","wii","gba","nds","3ds").contains(folder)) throw new IOException("Invalid console folder.");
+        if (!archive && !Arrays.asList("nes","snes","n64","gc","wii","gba","nds","3ds","switch").contains(folder)) throw new IOException("Invalid console folder.");
         long expected = input.optLong("size", -1);
         File staging = new File(activity.getNoBackupFilesDir(), "transfers");
         if (!staging.isDirectory() && !staging.mkdirs()) throw new IOException("Could not open the download staging folder.");

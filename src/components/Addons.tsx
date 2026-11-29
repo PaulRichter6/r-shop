@@ -71,6 +71,7 @@ export function Addons({settings, save}: {settings:AddonSettings; save:(value:Ad
   const [json,setJson] = useState('')
   const [name,setName] = useState('')
   const [lines,setLines] = useState('')
+  const [tags,setTags] = useState('')
   const [system,setSystem] = useState<System>()
   const [shared,setShared] = useState<AddonPack>()
   const [confirm,setConfirm] = useState<string>()
@@ -98,12 +99,12 @@ export function Addons({settings, save}: {settings:AddonSettings; save:(value:Ad
   function add(event:FormEvent) {
     event.preventDefault()
     run(() => {
-      const pack = editor === 'import' ? parseAddon(json) : createAddon(name,lines,system)
+      const pack = editor === 'import' ? parseAddon(json) : createAddon(name,lines,system,tags)
       save(installAddon(settings,pack))
-      setNotice({text:pack.name + ' installed. Enable it to include its items in search.'})
+      setNotice({text:pack.name + ' installed. Enable it to use its Archive items or search tags.'})
       setShared(undefined)
       if (editor === 'import') setJson('')
-      else {setName('');setLines('');setSystem(undefined)}
+      else {setName('');setLines('');setTags('');setSystem(undefined)}
     })
   }
 
@@ -150,7 +151,10 @@ export function Addons({settings, save}: {settings:AddonSettings; save:(value:Ad
               <input value={name} maxLength={60} onChange={event => setName(event.target.value)} required/>
             </label>
             <label className="field"><span>Archive item links or identifiers, one per line</span>
-              <textarea rows={5} value={lines} onChange={event => setLines(event.target.value)} spellCheck={false} required/>
+              <textarea rows={5} value={lines} onChange={event => setLines(event.target.value)} spellCheck={false}/>
+            </label>
+            <label className="field"><span>Search tags, one per line</span>
+              <textarea rows={3} value={tags} onChange={event => setTags(event.target.value)}/>
             </label>
             <label className="field"><span>System for these items</span>
               <select value={system ?? ''} onChange={event => setSystem((event.target.value || undefined) as System | undefined)}>
@@ -170,7 +174,10 @@ export function Addons({settings, save}: {settings:AddonSettings; save:(value:Ad
         {settings.installed.map(({pack,enabled}) => <article key={pack.id} className="addon-card">
           <div className="addon-row">
             <span className="tile-icon"><FileJson aria-hidden /></span>
-            <div><h3>{pack.name}</h3><p>{pack.collections.length} {pack.collections.length === 1 ? 'Archive item' : 'Archive items'}</p></div>
+            <div><h3>{pack.name}</h3><p>{[
+              pack.collections.length ? pack.collections.length + (pack.collections.length === 1 ? ' Archive item' : ' Archive items') : '',
+              pack.tags?.length ? pack.tags.length + (pack.tags.length === 1 ? ' search tag' : ' search tags') : '',
+            ].filter(Boolean).join(' · ')}</p></div>
             <label className="toggle addon-toggle"><input type="checkbox" checked={enabled} aria-label={'Enable ' + pack.name}
               onChange={() => run(() => save(toggleAddon(settings,pack.id)))}/>{enabled ? 'Enabled' : 'Disabled'}</label>
           </div>

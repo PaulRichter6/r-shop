@@ -5,6 +5,7 @@ export interface AddonPack {
   id: string
   name: string
   collections: ArchiveCollection[]
+  tags?: string[]
 }
 export interface InstalledAddon {
   pack: AddonPack
@@ -55,24 +56,33 @@ export function parseAddon(text: string): AddonPack {
   let value: Partial<AddonPack> | null
   try {value = JSON.parse(text)} catch {throw new Error('This file does not contain valid JSON.')}
   if (!value || value.schemaVersion !== 1 || typeof value.name !== 'string' || typeof value.id !== 'string')
-    throw new Error('A package needs schemaVersion 1, an id, a name and a collections list.')
+    throw new Error('A package needs schemaVersion 1, an id, and a name.')
   const name = value.name.trim()
   const id = value.id.trim()
   if (!name || name.length > 60 || !/^[a-z\d][a-z\d-]{0,47}$/.test(id))
     throw new Error('Use a name up to 60 characters and an id with lowercase letters, digits or hyphens.')
-  if (!Array.isArray(value.collections) || !value.collections.length || value.collections.length > MAX_PACK_SIZE)
-    throw new Error('A package must contain 1 to 16 Archive items.')
-  const entries = value.collections.map(collection)
+  const items = value.collections === undefined ? [] : value.collections
+  if (!Array.isArray(items) || items.length > MAX_PACK_SIZE)
+    throw new Error('A package can contain up to 16 Archive items.')
+  const tagsInput = value.tags === undefined ? [] : value.tags
+  if (!Array.isArray(tagsInput) || tagsInput.length > 32 || tagsInput.some(tag =>
+    typeof tag !== 'string' || tag.trim().length > 40 || !/[\p{L}\p{N}]/u.test(tag)))
+    throw new Error('Include up to 32 search tags of 1 to 40 characters each.')
+  const tags = tagsInput.map(tag => tag.trim().replace(/\s+/g,' '))
+  if (new Set(tags.map(tag => tag.toLowerCase())).size !== tags.length) throw new Error('Each search tag can appear once per package.')
+  if (!items.length && !tags.length) throw new Error('Include at least one Archive item or search tag.')
+  const entries = items.map(collection)
   if (entries.some(entry => !entry)) throw new Error('Use an Archive item identifier or HTTPS Archive item link. System codes are optional.')
   const collections = validateCollections(entries)
   if (collections.length !== entries.length) throw new Error('Each Archive item can appear once per package.')
-  return {schemaVersion:1,id,name,collections}
+  return {schemaVersion:1,id,name,collections,...(tags.length ? {tags} : {})}
 }
 
-export function createAddon(name:string, lines:string, system?:System): AddonPack {
+export function createAddon(name:string, lines:string, system?:System, tagLines = ''): AddonPack {
   const id = name.trim().toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-+|-+$/g,'').slice(0,48) || 'collection'
   const collections = lines.split(/\r?\n/).map(line => line.trim()).filter(Boolean).map(identifier => ({identifier,system}))
-  return parseAddon(JSON.stringify({schemaVersion:1,id,name,collections}))
+  const tags = tagLines.split(/\r?\n/).map(line => line.trim()).filter(Boolean)
+  return parseAddon(JSON.stringify({schemaVersion:1,id,name,collections,tags}))
 }
 
 export function readAddons(): AddonSettings {
@@ -93,6 +103,10 @@ export function writeAddons(settings: AddonSettings) {
 
 export function activeCollections(settings: AddonSettings) {
   return validateCollections(settings.installed.flatMap(entry => entry.enabled ? entry.pack.collections : []))
+}
+
+export function activeSearchTags(settings: AddonSettings): string[] {
+  return settings.installed.flatMap(entry => entry.enabled ? entry.pack.tags ?? [] : [])
 }
 
 export function installAddon(settings:AddonSettings, pack:AddonPack) {

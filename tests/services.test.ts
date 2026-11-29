@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { InternetArchiveService } from '../src/services/internet-archive.ts'
-import { activeCollections, createAddon, installAddon, parseAddon, toggleAddon } from '../src/services/addons.ts'
+import { activeCollections, activeSearchTags, createAddon, installAddon, parseAddon, toggleAddon } from '../src/services/addons.ts'
 import { systems } from '../src/types.ts'
 import { TorboxService, TorboxTransportError, selectTorrentFile } from '../src/services/torbox.ts'
 import { SteamGridArtwork } from '../src/services/steamgriddb.ts'
@@ -183,7 +183,7 @@ test('Disabled general search uses only explicitly selected Archive collections'
   const result = await archive.search({query:'Fixture Game',general:false,collections:sources},undefined,() => {})
   assert.deepEqual(requested,new Set(sources.map(source => source.identifier)))
   assert.equal(result.games.length,sources.length)
-  assert.equal(new Set(result.games.map(game => game.system)).size,8)
+  assert.equal(new Set(result.games.map(game => game.system)).size,systems.length)
 })
 
 test('Default title search does not request any bundled collections', async () => {
@@ -207,6 +207,27 @@ test('Community packages round-trip as local JSON and require explicit activatio
   assert.throws(() => createAddon('Invalid host','https://example.com/details/work'),/Archive item identifier/)
   assert.throws(() => createAddon('Bad paths','https://archive.org/download/item/file.gba'),/Archive item identifier/)
   assert.throws(() => installAddon(installed,pack),/already installed/)
+})
+
+test('Tag-only add-ons contribute search tags only when enabled', () => {
+  const pack = createAddon('Retro tags','',undefined,'NES\nSwitch')
+  assert.deepEqual(pack.collections,[])
+  assert.deepEqual(pack.tags,['NES','Switch'])
+  const installed = installAddon({archiveEnabled:true,installed:[]},pack)
+  assert.deepEqual(activeSearchTags(installed),[])
+  const enabled = toggleAddon(installed,pack.id)
+  assert.deepEqual(activeSearchTags(enabled),['NES','Switch'])
+  assert.deepEqual(activeCollections(enabled),[])
+  assert.throws(() => createAddon('Duplicates','',undefined,'NES\nnes'))
+})
+
+test('Archive finds Switch-format files only under the matching system filter', async () => {
+  const archive = new InternetArchiveService(async () => Response.json({
+    metadata:{title:'Homebrew sample'},files:[{name:'Fixture.nro'},{name:'Fixture.gba'}],
+  }))
+  const [game] = await archive.getGames('sample','Switch')
+  assert.equal(game.system,'Switch')
+  assert.equal(game.archive?.versions[0].path,'Fixture.nro')
 })
 
 test('Archive uses a uniquely matched cover with an explicit file-level CC0 declaration', async () => {

@@ -1,14 +1,14 @@
 import { ArrowRight, Plus, Tag, X } from 'lucide-react'
-import { useState, type FormEvent } from 'react'
+import { useEffect, useRef, useState, type FormEvent } from 'react'
 import type { DownloadJob } from '../types.ts'
 import { JobProgress, ShopBag } from './Ui.tsx'
 
 export const searchTagStorage = 'r-shop-search-tags-v1'
-export function readSearchTags(): string[] {
+export function readSearchTags(key = searchTagStorage, limit = 24): string[] {
   try {
-    const saved:unknown = JSON.parse(localStorage.getItem(searchTagStorage) ?? '[]')
+    const saved:unknown = JSON.parse(localStorage.getItem(key) ?? '[]')
     return Array.isArray(saved) ? saved.filter((tag):tag is string =>
-      typeof tag === 'string' && tag.trim() === tag && tag.length > 0 && tag.length <= 40).slice(0,24) : []
+      typeof tag === 'string' && tag.trim() === tag && tag.length > 0 && tag.length <= 40).slice(0,limit) : []
   } catch {return []}
 }
 
@@ -18,9 +18,46 @@ export function ShopMark() {
   </span>
 }
 
-export function Home({browse, downloads, jobs, tags, saveTags}: {
+function SearchTag({tag,open,remove}: {tag:string;open:()=>void;remove:()=>void}) {
+  const [armed,setArmed] = useState(false)
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  const press = useRef<{id:number;x:number;y:number} | undefined>(undefined)
+  const held = useRef(false)
+  const release = () => {clearTimeout(timer.current);press.current = undefined}
+  useEffect(() => () => clearTimeout(timer.current), [])
+
+  return <button type="button" className="soft-button search-tag" data-remove={armed || undefined}
+    aria-label={armed ? 'Remove tag '+tag : tag} title={armed ? 'Tap to remove' : 'Hold to remove'}
+    onPointerDown={event => {
+      if (!event.isPrimary || event.button !== 0) return
+      held.current = false
+      if (armed) return
+      press.current = {id:event.pointerId,x:event.clientX,y:event.clientY}
+      timer.current = setTimeout(() => {held.current = true;setArmed(true)},500)
+    }}
+    onPointerMove={event => {
+      const start = press.current
+      if (start?.id === event.pointerId && Math.hypot(event.clientX-start.x,event.clientY-start.y) > 10) release()
+    }}
+    onPointerUp={release} onPointerCancel={release} onPointerLeave={release}
+    onContextMenu={event => event.preventDefault()}
+    onBlur={() => {release();setArmed(false);held.current = false}}
+    onKeyDown={event => {
+      if (event.key === 'Delete') {event.preventDefault();setArmed(true)}
+      if (event.key === 'Escape' && armed) {event.preventDefault();setArmed(false)}
+    }}
+    onClick={event => {
+      if (held.current && event.detail > 0) {held.current = false;return}
+      if (armed) remove()
+      else open()
+    }}>
+    {armed ? <X aria-hidden/> : <Tag aria-hidden/>}{tag}
+  </button>
+}
+
+export function Home({browse, downloads, jobs, tags, personalCount, addTag, removeTag}: {
   browse:(tag?:string)=>void; downloads:()=>void; jobs:DownloadJob[]
-  tags:string[]; saveTags:(tags:string[])=>void
+  tags:string[]; personalCount:number; addTag:(tag:string)=>void; removeTag:(tag:string)=>void
 }) {
   const recent = jobs.slice(-3).reverse()
   const [editing,setEditing] = useState(false)
@@ -31,7 +68,7 @@ export function Home({browse, downloads, jobs, tags, saveTags}: {
     const tag = name.trim().replace(/\s+/g,' ')
     if (!tag || !/[\p{L}\p{N}]/u.test(tag)) {setError('Enter a tag with at least one letter or number.');return}
     if (tags.some(entry => entry.toLowerCase() === tag.toLowerCase())) {setError('This tag already exists.');return}
-    saveTags([...tags,tag])
+    addTag(tag)
     setName('')
     setError('')
     setEditing(false)
@@ -49,7 +86,7 @@ export function Home({browse, downloads, jobs, tags, saveTags}: {
     </section>
     <section aria-labelledby="tags-title">
       <div className="section-heading"><h2 id="tags-title">Search tags</h2>
-        <button className="icon-button" aria-label="Add search tag" aria-expanded={editing} disabled={tags.length >= 24}
+        <button className="icon-button" aria-label="Add search tag" aria-expanded={editing} disabled={personalCount >= 24}
           onClick={() => {setEditing(!editing);setError('')}}><Plus aria-hidden /></button>
       </div>
       {editing && <form className="addon-form" onSubmit={add}>
@@ -62,10 +99,7 @@ export function Home({browse, downloads, jobs, tags, saveTags}: {
       </form>}
       {!tags.length && !editing && <p className="muted">Add a tag to save a search or filter your results.</p>}
       {!!tags.length && <div className="row-actions">
-        {tags.map(tag => <div className="row-actions search-tag" key={tag}>
-          <button className="soft-button" onClick={() => browse(tag)}><Tag aria-hidden/>{tag}</button>
-          <button className="icon-button" aria-label={'Remove tag '+tag} onClick={() => saveTags(tags.filter(entry => entry !== tag))}><X aria-hidden/></button>
-        </div>)}
+        {tags.map(tag => <SearchTag key={tag} tag={tag} open={() => browse(tag)} remove={() => removeTag(tag)}/>)}
       </div>}
     </section>
     {recent.length > 0 && <section aria-labelledby="recent-title">

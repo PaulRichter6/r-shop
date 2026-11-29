@@ -2,7 +2,7 @@
 
 **An Internet Archive downloader for Android handhelds.** Search the Archive, open an item, and choose the files to save. Use touch or a controller to browse. On compatible dual-screen devices, the second screen shows a game preview or download status.
 
-[Download Alpha 1.01 for Android](https://github.com/PaulRichter6/r-shop/releases/tag/alpha-1.01-public) · [Report a bug](https://github.com/PaulRichter6/r-shop/issues/new)
+[Download Alpha 1.02 for Android](https://github.com/PaulRichter6/r-shop/releases/tag/alpha-1.02-public) · [Report a bug](https://github.com/PaulRichter6/r-shop/issues/new)
 
 <p>
   <img src="docs/screenshots/android-home.png" alt="r Shop home screen" width="240">
@@ -24,7 +24,7 @@
 
 ## Install on Android
 
-1. Download the APK from the [Alpha 1.01 release](https://github.com/PaulRichter6/r-shop/releases/tag/alpha-1.01-public). It requires Android 9 or newer.
+1. Download the APK from the [Alpha 1.02 release](https://github.com/PaulRichter6/r-shop/releases/tag/alpha-1.02-public). It requires Android 9 or newer.
 2. Open the APK and allow installation from the app you used to open it if Android asks.
 3. In r Shop, open **Settings → Download storage**, choose a writable folder, and save. By default, files selected in **Archive → Files** go into its `archive` subfolder. Enable **Ask where to save each download** to choose a specific folder for every new download. Resuming uses the folder originally selected for that download.
 
@@ -44,11 +44,11 @@ Games displays 12 games per full page. **Add-ons → Built-in → Game artwork**
 <details>
 <summary>Optional community add-ons</summary>
 
-Import a JSON file or paste JSON in **Add-ons → Community**. Imported packages stay local and start disabled. They can add Archive item references to Games search. They contain IDs and metadata and can't execute code. r Shop ships without third-party packages or preselected collections and has no community directory.
+Import a JSON file or paste JSON in **Add-ons → Community**. Imported packages stay local and start disabled. They can add Archive item references or search tags. They contain IDs and metadata and can't execute code. r Shop ships without third-party packages or preselected collections and has no community directory.
 
 I maintain r Shop and its import tools. Add-on authors are responsible for what they create and share. Users choose which packages they enable and which files they access.
 
-Version 1 accepts a package ID, a display name, and up to 16 distinct Archive item identifiers. The optional system code classifies game files when the collection metadata is ambiguous. The ID below is illustrative.
+Version 1 accepts a package ID, a display name, up to 16 distinct Archive item identifiers, and up to 32 search tags. Packages can contain tags alone. The optional system code classifies game files when the collection metadata is ambiguous. The ID below is illustrative.
 
 ```json
 {

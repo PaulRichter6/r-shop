@@ -609,6 +609,12 @@ svg.lucide {
 .home-jobs { display: grid; gap: var(--space-3); }
 .home-jobs { grid-template-columns: repeat(auto-fit,minmax(min(100%,200px),1fr)); }
 .home-jobs button { text-align: start; }
+.search-tag { user-select: none; -webkit-touch-callout: none; }
+.search-tag[data-remove=true] {
+  color: var(--error);
+  border-color: color-mix(in srgb, var(--error) 55%, transparent);
+  background: color-mix(in srgb, var(--error) 10%, var(--surface));
+}
 .home-jobs button:hover { background: var(--raised); }
 .second-idle { display: grid; place-content: center; justify-items: center; gap: var(--space-4); text-align: center; min-height: 0; }
 .second-idle:has(.second-job) { place-content: center stretch; }
