@@ -40,7 +40,17 @@ export default function App() {
   const [hiddenTags,setHiddenTags] = useState(() => readSearchTags(hiddenTagStorage,512))
   const tagMap = useMemo(() => {
     const imported = activeSearchTags(addonSettings).map(parseSearchTag).filter(entry => !hiddenTags.includes(entry.name.toLowerCase()))
-    return new Map([...imported,...personalTags].map(entry => [entry.name.toLowerCase(),entry]))
+    const ownTags = new Map(personalTags.map(entry => [entry.name.toLowerCase(),entry]))
+    const combined = new Map(ownTags)
+    for (const entry of imported) {
+      const key = entry.name.toLowerCase()
+      const previous = combined.get(key)
+      const own = ownTags.get(key)
+      if (own?.extensions?.length || own?.query) continue
+      if (!previous || entry.extensions?.length || entry.query || (!previous.extensions?.length && !previous.query))
+        combined.set(key,entry)
+    }
+    return combined
   }, [addonSettings,hiddenTags,personalTags])
   const tags = [...tagMap.values()].map(entry => entry.name)
   const [tag,setTag] = useState<string>()
@@ -143,6 +153,11 @@ export default function App() {
     setQuery(value);setPage(1)
   }
   const saveAddons = (value:AddonSettings) => {writeAddons(value);setAddonSettings(value)}
+  const restoreTags = (tags:(string | SearchTag)[]) => {
+    const keys = new Set(tags.map(tag => parseSearchTag(tag).name.toLowerCase()))
+    const next = hiddenTags.filter(key => !keys.has(key))
+    localStorage.setItem(hiddenTagStorage,JSON.stringify(next));setHiddenTags(next)
+  }
   const saveTags = (value:SearchTag[]) => {localStorage.setItem(searchTagStorage,JSON.stringify(value));setPersonalTags(value)}
   const removeTag = (name:string) => {
     const key = name.toLowerCase()
@@ -212,7 +227,7 @@ export default function App() {
       {view === 'home' && !isArchive && <Home browse={selected => navigate('archive',selected)} tags={tags}
         personalCount={personalTags.length} addTag={name => saveTags([...personalTags,name])} removeTag={removeTag}
         downloads={() => setPanel('downloads')} jobs={jobs}/>}
-      {view === 'addons' && <Addons settings={addonSettings} save={saveAddons}/>}
+      {view === 'addons' && <Addons settings={addonSettings} save={saveAddons} restoreTags={restoreTags}/>}
 
       {isArchive && !gameSearch && <ArchiveFiles key={JSON.stringify([fileQuery.trim(),extensions])} query={fileQuery}
         extensions={extensions} tagName={activeTag} enabled={addonSettings.archiveEnabled}

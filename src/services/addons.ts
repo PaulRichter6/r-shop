@@ -113,9 +113,14 @@ export function activeSearchTags(settings: AddonSettings): (string | SearchTag)[
 }
 
 export function installAddon(settings:AddonSettings, pack:AddonPack) {
-  if (settings.installed.some(entry => entry.pack.id === pack.id)) throw new Error('This package ID is already installed.')
+  const tagsOnly = pack.collections.length === 0 && !!pack.tags?.length
+  if (settings.installed.some(entry => entry.pack.id === pack.id)) {
+    if (!tagsOnly || settings.installed.some(entry => entry.pack.id === pack.id && entry.pack.collections.length))
+      throw new Error('This package ID is already installed.')
+    return {...settings,installed:settings.installed.filter(entry => entry.pack.id !== pack.id).concat({pack,enabled:true})}
+  }
   if (settings.installed.length >= MAX_INSTALLED_PACKS) throw new Error('Remove a package before installing another.')
-  return {...settings,installed:[...settings.installed,{pack,enabled:false}]}
+  return {...settings,installed:[...settings.installed,{pack,enabled:tagsOnly}]}
 }
 
 export function toggleAddon(settings:AddonSettings, id:string) {

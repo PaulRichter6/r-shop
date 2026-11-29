@@ -65,7 +65,9 @@ function ArtworkAddon({enabled,toggle}: {enabled:boolean;toggle:(value:boolean)=
   </article>
 }
 
-export function Addons({settings, save}: {settings:AddonSettings; save:(value:AddonSettings)=>void}) {
+export function Addons({settings, save, restoreTags}: {
+  settings:AddonSettings; save:(value:AddonSettings)=>void; restoreTags:(tags:NonNullable<AddonPack['tags']>)=>void
+}) {
   const [tab,setTab] = useState<'official'|'community'>('official')
   const [editor,setEditor] = useState<Editor>('import')
   const [json,setJson] = useState('')
@@ -101,7 +103,12 @@ export function Addons({settings, save}: {settings:AddonSettings; save:(value:Ad
     run(() => {
       const pack = editor === 'import' ? parseAddon(json) : createAddon(name,lines,system,tags)
       save(installAddon(settings,pack))
-      setNotice({text:pack.name + ' installed. Enable it to use its Archive items or search tags.'})
+      if (!pack.collections.length && pack.tags?.length) {
+        restoreTags(pack.tags)
+        setNotice({text:pack.name + ' is enabled. Its search tags are on Home and in Archive.'})
+      } else {
+        setNotice({text:pack.name + ' installed. Enable it to use its Archive items and tags.'})
+      }
       setShared(undefined)
       if (editor === 'import') setJson('')
       else {setName('');setLines('');setTags('');setSystem(undefined)}

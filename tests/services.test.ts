@@ -235,15 +235,19 @@ test('Community packages round-trip as local JSON and require explicit activatio
   assert.throws(() => installAddon(installed,pack),/already installed/)
 })
 
-test('Tag-only add-ons contribute search tags only when enabled', () => {
+test('Installing or reimporting a tag-only add-on activates its tags', () => {
   const pack = createAddon('Retro tags','',undefined,'NES\nSwitch')
   assert.deepEqual(pack.collections,[])
   assert.deepEqual(pack.tags,['NES','Switch'])
   const installed = installAddon({archiveEnabled:true,installed:[]},pack)
-  assert.deepEqual(activeSearchTags(installed),[])
-  const enabled = toggleAddon(installed,pack.id)
-  assert.deepEqual(activeSearchTags(enabled),['NES','Switch'])
-  assert.deepEqual(activeCollections(enabled),[])
+  assert.deepEqual(activeSearchTags(installed),['NES','Switch'])
+  assert.deepEqual(activeCollections(installed),[])
+  const disabled = toggleAddon(installed,pack.id)
+  assert.deepEqual(activeSearchTags(disabled),[])
+  const revised = {...pack,tags:[{name:'Switch',extensions:['nsp']}]}
+  const reinstalled = installAddon(disabled,revised)
+  assert.equal(reinstalled.installed.length,1)
+  assert.deepEqual(activeSearchTags(reinstalled),revised.tags)
   assert.throws(() => createAddon('Duplicates','',undefined,'NES\nnes'))
 })
 
