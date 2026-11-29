@@ -1,0 +1,140 @@
+import { Download, FileJson, PackagePlus, Plus, Trash2, type LucideIcon } from 'lucide-react'
+import { useState, type FormEvent } from 'react'
+import { createAddon, installAddon, parseAddon, toggleAddon, type AddonPack, type AddonSettings } from '../services/addons.ts'
+import { systems, type System } from '../types.ts'
+
+type Editor = 'import' | 'create'
+const maxFileBytes = 64 * 1024
+
+function EditorTab({icon:Icon, active, label, select}: {icon:LucideIcon; active:boolean; label:string; select:()=>void}) {
+  return <button className="soft-button" aria-pressed={active} onClick={select}><Icon aria-hidden />{label}</button>
+}
+
+export function Addons({settings, save}: {settings:AddonSettings; save:(value:AddonSettings)=>void}) {
+  const [tab,setTab] = useState<'official'|'community'>('official')
+  const [editor,setEditor] = useState<Editor>('import')
+  const [json,setJson] = useState('')
+  const [name,setName] = useState('')
+  const [lines,setLines] = useState('')
+  const [system,setSystem] = useState<System>()
+  const [shared,setShared] = useState<AddonPack>()
+  const [confirm,setConfirm] = useState<string>()
+  const [notice,setNotice] = useState<{text:string;error?:boolean}>()
+
+  const run = (action:()=>void) => {
+    setNotice(undefined)
+    try {action()} catch(error) {setNotice({text:error instanceof Error ? error.message : 'This operation failed.',error:true})}
+  }
+  async function readFile(file:File | undefined) {
+    if (!file) return
+    if (file.size > maxFileBytes) {setNotice({text:'JSON packages can be up to 64 KB.',error:true});return}
+    try {setJson(await file.text());setNotice(undefined)}
+    catch {setNotice({text:'Could not read this JSON file.',error:true})}
+  }
+  async function pickNativeFile() {
+    try {
+      const text = await window.cartridge?.pickAddon?.()
+      if (text !== undefined) {setJson(text);setNotice(undefined)}
+    } catch (error) {
+      setNotice({text:error instanceof Error ? error.message : 'Could not read this JSON file.',error:true})
+    }
+  }
+
+  function add(event:FormEvent) {
+    event.preventDefault()
+    run(() => {
+      const pack = editor === 'import' ? parseAddon(json) : createAddon(name,lines,system)
+      save(installAddon(settings,pack))
+      setNotice({text:pack.name + ' installed. Enable it to include its items in search.'})
+      setShared(undefined)
+      if (editor === 'import') setJson('')
+      else {setName('');setLines('');setSystem(undefined)}
+    })
+  }
+
+  return <section className="addon-page" aria-labelledby="addons-title">
+    <h1 id="addons-title" className="view-title">Add-ons</h1>
+    <nav className="tabs addon-tabs" aria-label="Add-on categories">
+      <button aria-current={tab === 'official' ? 'page' : undefined} onClick={() => {setTab('official');setNotice(undefined)}}>Built-in</button>
+      <button aria-current={tab === 'community' ? 'page' : undefined} onClick={() => {setTab('community');setNotice(undefined)}}>Community</button>
+    </nav>
+    {tab === 'official' ? <article className="addon-card">
+      <div className="addon-row">
+        <span className="tile-icon"><PackagePlus aria-hidden /></span>
+        <div><h2>Internet Archive search</h2><p>Search the public Archive index by title and system</p></div>
+        <label className="toggle addon-toggle"><input type="checkbox" checked={settings.archiveEnabled}
+          aria-label="Enable Internet Archive search"
+          onChange={event => run(() => save({...settings,archiveEnabled:event.target.checked}))}/>
+          {settings.archiveEnabled ? 'Enabled' : 'Disabled'}
+        </label>
+      </div>
+    </article> : <>
+      <section className="addon-card">
+        <div className="row-actions">
+          <EditorTab icon={FileJson} label="Import JSON" active={editor === 'import'} select={() => {setEditor('import');setNotice(undefined)}}/>
+          <EditorTab icon={Plus} label="Create package" active={editor === 'create'} select={() => {setEditor('create');setNotice(undefined)}}/>
+        </div>
+        <form className="addon-form" onSubmit={add}>
+          {editor === 'import' ? <>
+            {window.cartridge?.pickAddon ? <div className="row-actions">
+              <button className="soft-button" type="button" onClick={() => void pickNativeFile()}><FileJson aria-hidden />Choose JSON file</button>
+            </div> : <label className="field"><span>JSON file</span>
+              <input type="file" accept=".json,application/json" onChange={event => {
+                void readFile(event.currentTarget.files?.[0])
+                event.currentTarget.value = ''
+              }}/>
+            </label>}
+            <label className="field"><span>Package JSON</span>
+              <textarea value={json} rows={5} onChange={event => setJson(event.target.value)} spellCheck={false}/>
+            </label>
+          </> : <>
+            <label className="field"><span>Package name</span>
+              <input value={name} maxLength={60} onChange={event => setName(event.target.value)} required/>
+            </label>
+            <label className="field"><span>Archive item links or identifiers, one per line</span>
+              <textarea rows={5} value={lines} onChange={event => setLines(event.target.value)} spellCheck={false} required/>
+            </label>
+            <label className="field"><span>System for these items</span>
+              <select value={system ?? ''} onChange={event => setSystem((event.target.value || undefined) as System | undefined)}>
+                <option value="">Detect from metadata and filenames</option>
+                {systems.map(entry => <option key={entry}>{entry}</option>)}
+              </select>
+            </label>
+          </>}
+          <div className="row-actions">
+            <button className="primary" type="submit">{editor === 'import' ? 'Install package' : 'Save package'}</button>
+          </div>
+        </form>
+      </section>
+      <section className="addon-list" aria-labelledby="installed-addons">
+        <div className="section-heading"><h2 id="installed-addons">Installed packages</h2></div>
+        {settings.installed.length === 0 && <p className="feedback">Import a JSON file or create a package from Archive links.</p>}
+        {settings.installed.map(({pack,enabled}) => <article key={pack.id} className="addon-card">
+          <div className="addon-row">
+            <span className="tile-icon"><FileJson aria-hidden /></span>
+            <div><h3>{pack.name}</h3><p>{pack.collections.length} {pack.collections.length === 1 ? 'Archive item' : 'Archive items'}</p></div>
+            <label className="toggle addon-toggle"><input type="checkbox" checked={enabled} aria-label={'Enable ' + pack.name}
+              onChange={() => run(() => save(toggleAddon(settings,pack.id)))}/>{enabled ? 'Enabled' : 'Disabled'}</label>
+          </div>
+          <div className="row-actions">
+            <button className="soft-button" onClick={() => setShared(shared?.id === pack.id ? undefined : pack)}><Download aria-hidden />
+              {shared?.id === pack.id ? 'Hide JSON' : 'Export JSON'}
+            </button>
+            {confirm === pack.id ? <>
+              <button className="soft-button" onClick={() => run(() => {
+                save({...settings,installed:settings.installed.filter(entry => entry.pack.id !== pack.id)})
+                setConfirm(undefined)
+                if (shared?.id === pack.id) setShared(undefined)
+              })}>Confirm removal</button>
+              <button className="soft-button" onClick={() => setConfirm(undefined)}>Cancel</button>
+            </> : <button className="icon-button" aria-label={'Remove ' + pack.name} onClick={() => setConfirm(pack.id)}><Trash2 aria-hidden /></button>}
+          </div>
+          {shared?.id === pack.id && <label className="field"><span>Shareable JSON</span>
+            <textarea rows={7} value={JSON.stringify(pack,null,2)} readOnly spellCheck={false} onFocus={event => event.target.select()}/>
+          </label>}
+        </article>)}
+      </section>
+    </>}
+    {notice && <p className={'feedback' + (notice.error ? ' error' : '')} role={notice.error ? 'alert' : 'status'}>{notice.text}</p>}
+  </section>
+}

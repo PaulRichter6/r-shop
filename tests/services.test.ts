@@ -1,0 +1,249 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { InternetArchiveService } from '../src/services/internet-archive.ts'
+import { activeCollections, createAddon, installAddon, parseAddon, toggleAddon } from '../src/services/addons.ts'
+import { systems } from '../src/types.ts'
+import { TorboxService, TorboxTransportError, selectTorrentFile } from '../src/services/torbox.ts'
+
+const target = {path:'Games/Sample (USA) (En,Fr).gba', region:'USA', languages:['En','Fr'], size:24}
+const torrentUrl = 'https://archive.org/download/sample/sample_archive.torrent'
+
+test('Archive file browsing searches multiple media types and hides restricted or unsafe files', async () => {
+  const requests: URL[] = []
+  const fetcher: typeof fetch = async input => {
+    const url = new URL(String(input))
+    requests.push(url)
+    if (url.pathname === '/advancedsearch.php')
+      return Response.json({response:{numFound:25,docs:[{identifier:'sample',title:'A &amp; B',mediatype:'texts'}]}})
+    if (url.pathname === '/metadata/restricted')
+      return Response.json({metadata:{'access-restricted-item':'true'},files:[{name:'book.pdf'}]})
+    assert.equal(url.pathname,'/metadata/sample')
+    return Response.json({metadata:{title:'A &amp; B',mediatype:'texts'},files:[
+      {name:'edition/book.pdf',size:'200'},
+      {name:'zero.txt',size:'0'},
+      {name:'restricted.pdf',private:true},
+      {name:'../invalid.pdf'},
+      {name:'a//invalid.pdf'},
+    ]})
+  }
+  const archive = new InternetArchiveService(fetcher)
+  assert.deepEqual(await archive.searchItems('Sample OR media',1,false),{items:[],more:false})
+  assert.equal(requests.length,0)
+  const result = await archive.searchItems('Sample OR media',1,true)
+  assert.equal(requests[0].searchParams.get('q'),'"Sample" AND "OR" AND "media"')
+  assert.deepEqual(result,{items:[{identifier:'sample',title:'A & B',mediaType:'texts'}],more:true})
+  assert.deepEqual(await archive.searchItems('https://archive.org/download/sample/book.pdf',1,false),{...result,more:false})
+  assert.deepEqual(await archive.listItemFiles('sample'),[{path:'edition/book.pdf',size:200},{path:'zero.txt',size:0}])
+  assert.deepEqual(await archive.listItemFiles('restricted'),[])
+  assert.equal(requests.length,3)
+})
+
+test('Archive search resolves public ROM versions, a torrent and related media', async () => {
+  const fetcher: typeof fetch = async input => {
+    const url = new URL(String(input))
+    if (url.pathname === '/advancedsearch.php') {
+      assert.match(url.searchParams.get('q') ?? '', /title:"sample"/)
+      assert.equal(url.searchParams.get('fl[]'),'identifier')
+      return Response.json({response:{numFound:1,docs:[{identifier:'sample'}]}})
+    }
+    assert.equal(url.pathname,'/metadata/sample')
+    return Response.json({
+      metadata:{title:'GBA Sample Collection', creator:'Example Studio', date:'2008-01-01', description:'<p>Example &amp; test</p>'},
+      files:[
+        {name:target.path,size:'24'},
+        {name:'Games/Sample (Europe).gba',size:'36'},
+        {name:'Games/Sample (Japan).gba',private:'true'},
+        {name:'sample_archive.torrent'},
+        {name:'shots/example.png'},
+        {name:'preview.mp4'},
+      ],
+    })
+  }
+  const result = await new InternetArchiveService(fetcher).search({query:'Sample',system:'GBA'})
+  assert.equal(result.games.length,1)
+  const game = result.games[0]
+  assert.equal(game.title,'Sample')
+  assert.equal(game.description,'Example & test')
+  assert.equal(game.developer,'Example Studio')
+  assert.deepEqual(game.archive?.source,{kind:'torrent',url:torrentUrl})
+  assert.deepEqual(game.archive?.versions[0],target)
+  assert.equal(game.archive?.versions.length,2)
+  assert.equal(game.screenshots?.length,1)
+  assert.ok(game.video?.endsWith('preview.mp4'))
+})
+
+test('Title search recognizes a platform prefix and ignores unrelated files and other installments', async () => {
+  let metadataReads = 0
+  const archive = new InternetArchiveService(async input => {
+    const url = new URL(String(input))
+    if (url.pathname === '/advancedsearch.php') {
+      assert.match(url.searchParams.get('q') ?? '', /^mediatype:software AND title:"kart tour 7" AND \(subject:"3ds"/)
+      return Response.json({response:{numFound:1,docs:[{identifier:'mixed'}]}})
+    }
+    metadataReads++
+    return Response.json({metadata:{title:'Mixed collection'},files:[
+      {name:'Kart Tour 70.cia'},
+      {name:'Kart Tour 7 (USA).nds'},
+      {name:'GBA Racing.gba'},
+      {name:'[MOD] Kart Tour 7.cia'},
+      {name:'Kart Tour 7 (Europe).cia'},
+    ]})
+  })
+  const results = await archive.search({query:'3DS Kart Tour 7'})
+  assert.deepEqual(results.games.map(({title,system}) => ({title,system})),[
+    {title:'Kart Tour 7',system:'3DS'},
+    {title:'[MOD] Kart Tour 7',system:'3DS'},
+  ])
+  await archive.search({query:'Kart Tour 7',system:'3DS'})
+  assert.equal(metadataReads,1)
+})
+
+test('Restricted Archive items never expose payloads', async () => {
+  const service = new InternetArchiveService(async () => Response.json({
+    metadata:{'access-restricted-item':'true'}, files:[{name:'Private.gba'}],
+  }))
+  assert.deepEqual(await service.getGames('restricted'),[])
+})
+
+test('Progressive search publishes direct hits before an imported collection arrives', async () => {
+  const collection = 'test-handheld-collection'
+  let release!:()=>void
+  const wait = new Promise<void>(resolve => {release=resolve})
+  const archive = new InternetArchiveService(async input => {
+    const url = new URL(String(input))
+    if (url.pathname === '/advancedsearch.php') {
+      return Response.json({response:{numFound:1,docs:[{identifier:'direct'}]}})
+    }
+    if (url.pathname.endsWith(collection)) {
+      await wait
+      return Response.json({metadata:{title:'3DS individual games'},files:[{name:'Kart Tour 7 (Europe).zip'}]})
+    }
+    return Response.json({metadata:{title:'Direct listing'},files:[{name:'Kart Tour 7.cia'}]})
+  })
+  const progress:string[][] = []
+  const results = await archive.search({query:'3DS Kart Tour 7',collections:[{identifier:collection,system:'3DS'}]},undefined,snapshot => {
+    progress.push(snapshot.games.map(game => game.archive!.identifier))
+    if (progress.length === 1) release()
+  })
+  assert.deepEqual(progress, [['direct'],['direct',collection]])
+  assert.equal(results.games[1].archive?.versions[0].path,'Kart Tour 7 (Europe).zip')
+})
+
+test('Disabled general search uses only explicitly selected Archive collections', async () => {
+  const sources = systems.map((system,index) => ({identifier:'fixture-' + index,system}))
+  const requested = new Set<string>()
+  const archive = new InternetArchiveService(async input => {
+    const url = new URL(String(input))
+    assert.notEqual(url.pathname,'/advancedsearch.php')
+    const id = url.pathname.split('/').at(-1)!
+    requested.add(id)
+    return Response.json({metadata:{title:'Individual games'},files:[{name:'Fixture Game.zip'}]})
+  })
+  const result = await archive.search({query:'Fixture Game',general:false,collections:sources},undefined,() => {})
+  assert.deepEqual(requested,new Set(sources.map(source => source.identifier)))
+  assert.equal(result.games.length,sources.length)
+  assert.equal(new Set(result.games.map(game => game.system)).size,8)
+})
+
+test('Default title search does not request any bundled collections', async () => {
+  const requested:string[] = []
+  const archive = new InternetArchiveService(async input => {
+    const url = new URL(String(input))
+    requested.push(url.pathname)
+    return Response.json({response:{numFound:0,docs:[]}})
+  })
+  const result = await archive.search({query:'Fixture Game'},undefined,() => {})
+  assert.equal(result.games.length,0)
+  assert.ok(requested.every(path => path === '/advancedsearch.php'))
+})
+
+test('Community packages round-trip as local JSON and require explicit activation', () => {
+  const pack = createAddon('Homebrew example','https://archive.org/details/example-homebrew','GBA')
+  assert.deepEqual(parseAddon(JSON.stringify(pack)),pack)
+  const installed = installAddon({archiveEnabled:true,installed:[]},pack)
+  assert.deepEqual(activeCollections(installed),[])
+  assert.deepEqual(activeCollections(toggleAddon(installed,pack.id)),[{identifier:'example-homebrew',system:'GBA'}])
+  assert.throws(() => createAddon('Invalid host','https://example.com/details/work'),/Archive item identifier/)
+  assert.throws(() => createAddon('Bad paths','https://archive.org/download/item/file.gba'),/Archive item identifier/)
+  assert.throws(() => installAddon(installed,pack),/already installed/)
+})
+
+test('Archive uses a uniquely matched cover with an explicit file-level CC0 declaration', async () => {
+  const cc0 = 'https://creativecommons.org/publicdomain/zero/1.0/'
+  const fetcher: typeof fetch = async () => Response.json({
+    metadata:{title:'GBA example collection',licenseurl:cc0},
+    files:[
+      {name:'Example (USA).gba'},
+      {name:'Unmarked.gba'},
+      {name:'Ambiguous.gba'},
+      {name:'covers/Example (USA).png',licenseurl:cc0},
+      {name:'covers/Unmarked.png'},
+      {name:'covers/Ambiguous (USA).png',licenseurl:cc0},
+      {name:'covers/Ambiguous (Japan).png',licenseurl:cc0},
+    ],
+  })
+  const games = await new InternetArchiveService(fetcher).getGames('sample')
+  assert.equal(games[0].artwork,'https://archive.org/download/sample/covers/Example%20(USA).png')
+  assert.equal(games[0].openArchiveCover,true)
+  assert.ok(games.slice(1).every(game => game.artwork === 'https://archive.org/services/img/sample' && !game.openArchiveCover))
+})
+
+test('Native torrent upload receives only the Archive URL and preserves the failure stage', async () => {
+  const source = {kind:'torrent' as const,url:torrentUrl}
+  const service = new TorboxService('native',async () => assert.fail('Native upload must handle the manifest'),async (url,signal) => {
+    assert.equal(url.href,torrentUrl)
+    assert.equal(signal.aborted,false)
+    return Response.json({success:true,data:{torrent_id:42}})
+  })
+  assert.equal(await service.add(source),42)
+  const dns = new TorboxService('native',undefined,async () => {
+    throw new TorboxTransportError('Android could not resolve TorBox (DNS).')
+  })
+  await assert.rejects(dns.add(source),/^Error: Add torrent: Android could not resolve TorBox \(DNS\)\.$/)
+  const invalidKey = new TorboxService('native',undefined,async () => new Response('',{status:401}))
+  await assert.rejects(invalidKey.add(source),/Add torrent: TorBox rejected the API key/)
+})
+
+test('File selection preserves the full path, region and size', () => {
+  const other = {id:1,name:'Root/Games/Sample (Europe).gba',size:24}
+  const selected = {id:0,name:'Root/Games/Sample (USA) (En,Fr).gba',size:24}
+  assert.equal(selectTorrentFile([other,selected],target),selected)
+  assert.throws(() => selectTorrentFile([other],target),/not found/)
+  assert.throws(() => selectTorrentFile([{...selected,size:25}],target),/not found/)
+  assert.throws(() => selectTorrentFile([selected,{...selected,id:2,name:'Two/Games/Sample (USA) (En,Fr).gba'}],target),/Multiple/)
+})
+
+test('TorBox uploads a torrent and requests exactly one file, including ID zero', async () => {
+  const paths:string[] = []
+  const envelope = (data:unknown) => Response.json({success:true,data})
+  const service = new TorboxService('test-key', async (input, init) => {
+    const url = new URL(String(input))
+    paths.push(url.pathname)
+    if (url.origin === 'https://archive.org') return new Response(new Uint8Array([100,101]))
+    if (url.pathname.endsWith('createtorrent')) {
+      assert.equal(init?.method,'POST')
+      assert.equal(new Headers(init.headers).get('authorization'),'Bearer test-key')
+      assert.ok(init.body instanceof FormData)
+      assert.ok(init.body.get('file') instanceof Blob)
+      assert.equal(init.body.get('allow_zip'),'false')
+      return envelope({torrent_id:42})
+    }
+    if (url.pathname.endsWith('mylist')) {
+      assert.equal(url.searchParams.get('id'),'42')
+      assert.equal(url.searchParams.get('files'),'true')
+      return envelope({id:42,download_finished:true,files:[{id:0,name:target.path,size:24}]})
+    }
+    assert.equal(url.searchParams.get('torrent_id'),'42')
+    assert.equal(url.searchParams.get('file_id'),'0')
+    assert.equal(url.searchParams.get('zip_link'),'false')
+    assert.equal(url.searchParams.get('token'),'test-key')
+    assert.equal(new Headers(init?.headers).has('authorization'),false)
+    return envelope('https://example.com/download')
+  })
+  const id = await service.add({kind:'torrent',url:torrentUrl})
+  const item = await service.inspect(id)
+  assert.equal(item.ready,true)
+  const file = selectTorrentFile(item.files,target)
+  assert.equal((await service.requestFile(id,file.id)).href,'https://example.com/download')
+  assert.deepEqual(paths, ['/download/sample/sample_archive.torrent','/v1/api/torrents/createtorrent','/v1/api/torrents/mylist','/v1/api/torrents/requestdl'])
+})

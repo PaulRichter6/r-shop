@@ -1,0 +1,12 @@
+<resources>
+    <color name="cartridge_shell">#FBF9F5</color>
+    <color name="cartridge_orange">#FF861F</color>
+    <style name="Theme.Cartridge" parent="android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:windowActionModeOverlay">true</item>
+        <item name="android:windowBackground">@color/cartridge_shell</item>
+        <item name="android:colorAccent">@color/cartridge_orange</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:statusBarColor">@color/cartridge_shell</item>
+        <item name="android:navigationBarColor">@color/cartridge_shell</item>
+    </style>
+</resources>
