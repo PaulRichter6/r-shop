@@ -16,7 +16,7 @@
   },
   "build": {
     "appId": "app.cartridgeclub.desktop",
-    "productName": "R Shop",
+    "productName": "r Shop",
     "files": [
       "dist/**/*",
       "dist-desktop/**/*",

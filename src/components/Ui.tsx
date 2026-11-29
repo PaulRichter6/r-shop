@@ -6,12 +6,12 @@ export const panelEase = [0.22, 1, 0.36, 1] as const
 
 export function ShopBag() {
   return <svg className="rshop-bag" viewBox="0 0 24 24" aria-hidden="true">
-    <path fill="currentColor" fillRule="evenodd" d="M7 7V6a5 5 0 0 1 10 0v1h3a1 1 0 0 1 1 .9l1.1 12A2.8 2.8 0 0 1 19.3 23H4.7a2.8 2.8 0 0 1-2.8-3.1L3 7.9A1 1 0 0 1 4 7z M9 7h6V6a3 3 0 0 0-6 0z M8.5 10v10H11v-3.5h1.1l2.8 3.5H18l-3.2-4a3 3 0 0 0-1.4-6z M11 12h2.2a1.2 1.2 0 1 1 0 2.4H11z"/>
+    <path fill="currentColor" fillRule="evenodd" d="M7 7V6a5 5 0 0 1 10 0v1h3a1 1 0 0 1 1 .9l1.1 12A2.8 2.8 0 0 1 19.3 23H4.7a2.8 2.8 0 0 1-2.8-3.1L3 7.9A1 1 0 0 1 4 7z M9 7h6V6a3 3 0 0 0-6 0z M9 11h2.6v1.4c.9-1.2 2.1-1.7 3.7-1.5v2.6c-2.4-.3-3.7.5-3.7 2.6V20H9z"/>
   </svg>
 }
 
 export function Brand({onClick}: {onClick?: () => void}) {
-  const content = <><span className="brand-icon"><ShopBag/></span><span>R Shop</span></>
+  const content = <><span className="brand-icon"><ShopBag/></span><span>r Shop</span></>
   return onClick
     ? <button type="button" className="brand" onClick={onClick}>{content}</button>
     : <div className="brand">{content}</div>

@@ -15,7 +15,7 @@ export function SecondDisplay() {
   const game = state.game
   const job = state.job
 
-  return <main className="second-display" aria-label="R Shop preview">
+  return <main className="second-display" aria-label="r Shop preview">
     <header className="top">
       <div className="shell top-wrap preview-top">
         <Brand/>

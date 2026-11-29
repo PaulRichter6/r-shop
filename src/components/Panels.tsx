@@ -265,7 +265,7 @@ export function Preferences({value, save, close, previewAudio}: {
               onChange={event => modify('dualDisplay',event.target.checked)}/>Show artwork and download status on a connected display</label>
           </section>}
           <section className="setting-group setting-group-wide">
-            <h3>About R Shop</h3>
+            <h3>About r Shop</h3>
             <p className="detail-credit">Independent handheld frontend. Listings come from the Internet Archive and some covers from Libretro.</p>
           </section>
         </div>

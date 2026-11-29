@@ -11,7 +11,7 @@ export function StartupIntro({close}: {close:()=>void}) {
   return <button ref={skip} type="button" className="startup-intro" aria-label="Skip startup intro" onClick={close}>
     <span className="startup-stage">
       <ShopMark/>
-      <span className="startup-title">R Shop</span>
+      <span className="startup-title">r Shop</span>
     </span>
   </button>
 }

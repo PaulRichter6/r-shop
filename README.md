@@ -1,44 +1,44 @@
-# R Shop
+# r Shop
 
 **An Internet Archive downloader for Android handhelds.** Search the Archive, open an item, and choose the files to save. Use touch or a controller to browse. On compatible dual-screen devices, the second screen shows a game preview or download status.
 
-[Download Alpha 1.02 for Android](https://github.com/PaulRichter6/r-shop/releases/tag/alpha-1.02) · [Report a bug](https://github.com/PaulRichter6/r-shop/issues/new)
+[Download Alpha 1.03 for Android](https://github.com/PaulRichter6/r-shop/releases/tag/alpha-1.03) · [Report a bug](https://github.com/PaulRichter6/r-shop/issues/new)
 
 <p>
-  <img src="docs/screenshots/android-home.png" alt="R Shop home screen" width="240">
-  <img src="docs/screenshots/android-files.png" alt="Public Internet Archive files in R Shop" width="240">
+  <img src="docs/screenshots/android-home.png" alt="r Shop home screen" width="240">
+  <img src="docs/screenshots/android-files.png" alt="Public Internet Archive files in r Shop" width="240">
 </p>
 
 ## What you can do
 
 - **Search or paste an Archive link.** Browse public files across media types, filter an item's file list, and select individual downloads. PDFs, audio, video, and other public files download directly without a provider account.
 - **Use handheld controls.** Navigate with the D-pad or left stick, select with A, go back with B, and jump to search with Y. Touch works throughout the app. Settings has light and dark themes and separate volume controls for music and effects.
-- **Use a second screen.** On Android devices that expose a compatible secondary display, R Shop can show game details while browsing and job status while the Downloads panel is open. You can turn the preview off in Settings.
+- **Use a second screen.** On Android devices that expose a compatible secondary display, r Shop can show game details while browsing and job status while the Downloads panel is open. You can turn the preview off in Settings.
 - **Track your downloads.** See progress and speed in the queue and cancel active transfers. Select a destination through Android's folder picker.
 
 ## Install on Android
 
-1. Download the APK from the [Alpha 1.02 release](https://github.com/PaulRichter6/r-shop/releases/tag/alpha-1.02). It requires Android 9 or newer.
+1. Download the APK from the [Alpha 1.03 release](https://github.com/PaulRichter6/r-shop/releases/tag/alpha-1.03). It requires Android 9 or newer.
 2. Open the APK and allow installation from the app you used to open it if Android asks.
-3. In R Shop, open **Settings → Download storage**, choose a writable folder, and save. Files selected in **Archive → Files** go into its `archive` subfolder.
+3. In r Shop, open **Settings → Download storage**, choose a writable folder, and save. Files selected in **Archive → Files** go into its `archive` subfolder.
 
-Keep R Shop open during transfers. In Alpha 1.02, unfinished Android downloads stay in the queue across restarts. Choose **Resume** to continue when the server supports byte ranges and provides a matching strong ETag. Otherwise R Shop starts the transfer over. Borrow-only items and files that require an Archive login are outside this release.
+Keep r Shop open during transfers. In Alpha 1.02, unfinished Android downloads stay in the queue across restarts. Choose **Resume** to continue when the server supports byte ranges and provides a matching strong ETag. Otherwise r Shop starts the transfer over. Borrow-only items and files that require an Archive login are outside this release.
 
 Install updates over the existing app to keep settings, saved folder access, add-ons and the encrypted TorBox key. The APK must have the same Android package ID and signing certificate as the installed version. Uninstalling or clearing app storage removes local settings.
 
 <details>
 <summary>Optional game browsing and TorBox</summary>
 
-The Games view groups supported file listings by system and version. With your own TorBox key, you can download a selected file from a public torrent. TorBox may cache the whole torrent while R Shop requests a direct link for the selected file only. The optional extractor handles compatible ZIP and 7z files. The Android version encrypts the key with Android Keystore. Only TorBox is implemented in this alpha.
+The Games view groups supported file listings by system and version. With your own TorBox key, you can download a selected file from a public torrent. TorBox may cache the whole torrent while r Shop requests a direct link for the selected file only. The optional extractor handles compatible ZIP and 7z files. The Android version encrypts the key with Android Keystore. Only TorBox is implemented in this alpha.
 
 </details>
 
 <details>
 <summary>Optional community add-ons</summary>
 
-Import a JSON file or paste JSON in **Add-ons → Community**. Imported packages stay local and start disabled. They can add Archive item references to Games search. They contain IDs and metadata and can't execute code. R Shop ships without third-party packages or preselected collections and has no community directory.
+Import a JSON file or paste JSON in **Add-ons → Community**. Imported packages stay local and start disabled. They can add Archive item references to Games search. They contain IDs and metadata and can't execute code. r Shop ships without third-party packages or preselected collections and has no community directory.
 
-I maintain R Shop and its import tools. Add-on authors are responsible for what they create and share. Users choose which packages they enable and which files they access.
+I maintain r Shop and its import tools. Add-on authors are responsible for what they create and share. Users choose which packages they enable and which files they access.
 
 Version 1 accepts a package ID, a display name, and up to 16 distinct Archive item identifiers. The optional system code classifies game files when the collection metadata is ambiguous. The ID below is illustrative.
 
@@ -55,7 +55,7 @@ Version 1 accepts a package ID, a display name, and up to 16 distinct Archive it
 
 </details>
 
-R Shop is an independent project and has no affiliation with the Internet Archive, TorBox, or Nintendo. Use it for files you have permission to download. R Shop does not host or distribute the files listed by Archive search.
+r Shop is an independent project and has no affiliation with the Internet Archive, TorBox, or Nintendo. Use it for files you have permission to download. r Shop does not host or distribute the files listed by Archive search.
 
 ## Build and contribute
 
