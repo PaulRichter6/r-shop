@@ -19,9 +19,12 @@ async function api(path) {
   const token = config().steamKey
   if (!token) throw new Error('Add your SteamGridDB API key in Sources.')
   if (Date.now() < availableAfter) throw new Error('SteamGridDB is temporarily rate limited. Try again later.')
-  const response = await fetch('https://www.steamgriddb.com/api/v2/'+path,{
-    headers:{Authorization:'Bearer '+token,Accept:'application/json'},redirect:'error',signal:AbortSignal.timeout(7000),
-  })
+  let response
+  try {
+    response = await fetch('https://www.steamgriddb.com/api/v2/'+path,{
+      headers:{Authorization:'Bearer '+token,Accept:'application/json'},redirect:'error',signal:AbortSignal.timeout(7000),
+    })
+  } catch {throw new Error('The library server could not reach SteamGridDB. Check its internet connection and DNS.')}
   if (response.status === 429) availableAfter = Date.now()+60_000
   if (!response.ok) throw new Error(response.status === 401 || response.status === 403
     ? 'SteamGridDB rejected the server API key.' : 'SteamGridDB returned status '+response.status+'.')
@@ -63,8 +66,10 @@ const gamesFor = (provider,term,entry) => provider === 'screenscraper' ? screenG
 const choicesFor = async (provider,game,variant) => provider === 'screenscraper' ? screenChoices(game,variant) :
   (await images(game.id,variant)).map(image => ({...image,title:game.name}))
 export async function artworkCandidates(entry,query,variant,requested) {
-  const provider = requested || config().provider
-  if (!configured(provider)) throw new Error('Set up an artwork provider in Settings → Sources.')
+  const available = artworkProviders()
+  const provider = requested || available[0]
+  if (!provider || !available.includes(provider))
+    throw new Error('Choose and save a provider in Settings → Sources → Library server → Library artwork.')
   const term = query.trim() || artworkFor(entry.id).query || stem(entry.title)
   const games = (await gamesFor(provider,term,entry)).slice(0,3)
   const choices = []

@@ -287,9 +287,11 @@ test('Disabled general search uses only explicitly selected Archive collections'
     return Response.json({metadata:{title:'Individual games'},files:[{name:'Fixture Game.zip'}]})
   })
   const result = await archive.search({query:'Fixture Game',general:false,collections:sources},undefined,() => {})
+  const second = await archive.search({query:'Fixture Game',general:false,collections:sources,page:2})
   assert.deepEqual(requested,new Set(sources.map(source => source.identifier)))
-  assert.equal(result.games.length,sources.length)
-  assert.equal(new Set(result.games.map(game => game.system)).size,systems.length)
+  const games=[...result.games,...second.games]
+  assert.equal(games.length,sources.length)
+  assert.equal(new Set(games.map(game => game.system)).size,systems.length)
 })
 
 test('Default title search does not request any bundled collections', async () => {
@@ -347,6 +349,19 @@ test('Add-on quick lists validate their sources, preserve order and only appear 
   assert.equal(replaceAddon(enabled,{...pack,collections:[...pack.collections,{identifier:'new'}]}).installed[0].enabled,false)
   const broken = {...pack,lists:[{id:'bad',name:'Bad',mode:'games',items:['not-declared']}]}
   assert.throws(() => parseAddon(JSON.stringify(broken)),/declared in this package/)
+})
+
+test('Add-ons can open local catalog and favorite lists without Archive sources', () => {
+  const input={schemaVersion:1,id:'local-lists',name:'Local lists',
+    tags:[{name:'PS3',system:'PlayStation 3',libraryKind:'Game'},{name:'Ports',libraryKind:'Port'}],
+    lists:[{id:'kart-tour',name:'Kart Tour',mode:'library',query:'Kart Tour',libraryKind:'Game'},
+      {id:'top',name:'My top games',mode:'favorites',sort:'recent'}]}
+  const pack=parseAddon(JSON.stringify(input))
+  const installed=installAddon({archiveEnabled:false,installed:[]},pack)
+  assert.equal(activeLists(installed)[0].query,'Kart Tour')
+  assert.equal(activeLists(installed)[1].mode,'favorites')
+  assert.deepEqual(activeSearchTags(installed),pack.tags)
+  assert.throws(()=>parseAddon(JSON.stringify({...input,lists:[{...input.lists[0],source:'gutenberg'}]})),/local filters/)
 })
 
 test('Archive finds Switch-format files only under the matching system filter', async () => {

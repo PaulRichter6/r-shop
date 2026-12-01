@@ -593,6 +593,7 @@ public final class NativeBridge {
             .appendQueryParameter("group","1")
             .appendQueryParameter("regions",input.optString("regions"))
             .appendQueryParameter("missing",input.optString("missing"))
+            .appendQueryParameter("sort",input.optString("sort"))
             .appendQueryParameter("page",String.valueOf(Math.max(1,input.optInt("page",1))))
             .appendQueryParameter("extensions",input.optString("extensions")).build();
         return readLibrary(libraryEndpoint(address,"/v1/catalog?" + params.getEncodedQuery()),key("library-token"));

@@ -41,6 +41,7 @@ export function classifyFile(name,system,group,inSystemFormats) {
   if (group === 'BIOS') return documents.test(name) ? undefined : 'BIOS'
   if (group === 'Save') return documents.test(name) ? undefined : 'Save'
   if (group === 'Port' || group === 'Recomp') return documents.test(name) ? undefined : group
+  if (/\.(?:exe|msi|appimage)$/i.test(name) && system !== 'PC') return undefined
   return system && inSystemFormats.has(extname(name).slice(1).toLowerCase()) ? 'Game' : undefined
 }
 export const fileTitle = name => basename(name,/\.p8\.png$/i.test(name) ? name.slice(-7) : extname(name))

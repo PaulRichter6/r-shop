@@ -21,12 +21,16 @@ const aliases = {
   Arcade:['arcade','mame','fbneo'], 'Master System':['mastersystem','sms','master system'],
   'Mega Drive':['megadrive','genesis','mega drive'], 'Game Gear':['gamegear','game gear','gg'],
   'Sega CD':['segacd','mega cd','sega cd'], Saturn:['saturn','sega saturn'], Dreamcast:['dreamcast','dc'],
-  PlayStation:['psx','ps1','playstation'], 'PlayStation 2':['ps2','playstation 2'], PSP:['psp'], 'PS Vita':['vita','psvita','ps vita'],
+  PlayStation:['psx','ps1','playstation','playstation 1'], 'PlayStation 2':['ps2','playstation 2'],
+  'PlayStation 3':['ps3','playstation 3','sony playstation 3'], PSP:['psp','playstation portable'], 'PS Vita':['vita','psvita','ps vita'],
+  Xbox:['xbox','original xbox','microsoft xbox'], 'Xbox 360':['xbox 360','xbox360','x360','microsoft xbox 360'],
+  PC:['pc','pc games','windows','windows games','win','win64'],
   'Neo Geo':['neogeo','neo geo'], 'Atari 2600':['atari2600','atari 2600'], 'TurboGrafx-16':['tg16','pcengine','turbografx16'],
   'PICO-8':['pico8','pico-8'], Amiga:['amiga'], 'Commodore 64':['c64','commodore 64'], 'MS-DOS':['dos','msdos'],
 }
 const systems = new Map(Object.entries(aliases).flatMap(([system,names]) => names.map(name => [folderKey(name),system])))
-const extensions = new Set('nes fds unf unif sfc smc n64 z64 v64 iso gcm gcz rvz wbfs wia wud wux gb gbc gba nds dsi 3ds cia cci cxi nsp xci nro nsz xcz zip 7z chd cue bin pbp cso gdi cdi vpk sms md gen smd gg a26 lnx neo pce adf hdf lha d64 t64 prg tap p8 rar wav raw m3u'.split(' '))
+const extensions = new Set('nes fds unf unif sfc smc n64 z64 v64 iso gcm gcz rvz wbfs wia wua wud wux rpx gb gbc gba nds dsi 3ds cia cci cxi nsp xci nro nsz xcz zip 7z chd cue bin pbp cso zso gdi cdi vpk sms md gen smd gg a26 lnx neo pce adf hdf lha d64 t64 prg tap p8 rar wav raw m3u xbe xex xiso pkg self elf exe msi appimage'.split(' '))
+const searchWords = text => text.normalize('NFKD').replace(/\p{M}/gu,'').toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []
 const images = new Map([['.png','image/png'],['.jpg','image/jpeg'],['.jpeg','image/jpeg'],['.webp','image/webp']])
 const abs = process.env.LIBRARY_DIR
 const token = process.env.LIBRARY_TOKEN
@@ -103,6 +107,7 @@ async function catalog() {
     const games = [...next.values()].filter(entry => ['Game','Port','Recomp'].includes(entry.kind))
     const matchSave = saveMatcher(games)
     for (const entry of next.values()) {
+      entry.search = searchWords([entry.title,entry.discOwner,entry.system,...(aliases[entry.system] ?? [])].filter(Boolean).join(' '))
       const coverName = entry.kind === 'Save' ? entry.name : entry.title
       const artKey = titleKey(entry.title)
       const playable = ['Game','Port','Recomp'].includes(entry.kind)
@@ -213,7 +218,9 @@ const server = createServer(async (req,res) => {
     }
     if (req.method !== 'GET' && req.method !== 'HEAD') {res.writeHead(405,{Allow:'GET, HEAD'}).end();return}
     if (url.pathname === '/v1/catalog') {
-      const query = (url.searchParams.get('q') ?? '').trim().toLowerCase().slice(0,160)
+      const terms = searchWords((url.searchParams.get('q') ?? '').slice(0,160))
+      const query = terms.join(' ')
+      const sort = url.searchParams.get('sort')
       const page = Math.max(1,Math.min(100000,Number.parseInt(url.searchParams.get('page') ?? '',10) || 1))
       const system = url.searchParams.get('system')
       const kind = url.searchParams.get('kind')
@@ -227,13 +234,20 @@ const server = createServer(async (req,res) => {
           (missing==='portrait' && (entry.cover || art.portrait)) ||
           (missing==='wide' && (entry.wideCover || art.wide)) ||
           (missing==='review' && !art.review.length))) return false
-        return (!kind || kind === entry.kind) && (!system || system === entry.system) &&
-        (!suffixes.length || suffixes.includes(extname(entry.name).slice(1).toLowerCase())) &&
-        (!query || query.split(/\s+/).every(term => (entry.title+' '+(entry.discOwner ?? '')+' '+entry.system).toLowerCase().includes(term)))
+        if ((kind && kind !== entry.kind) || (system && system !== entry.system) ||
+            (suffixes.length && !suffixes.includes(extname(entry.name).slice(1).toLowerCase()))) return false
+        if (!terms.length) return true
+        return terms.every(term => entry.search.some(word => word===term || !/^\d+$/.test(term) && word.startsWith(term)))
       })
-        .sort((a,b) => a.title.localeCompare(b.title) || a.id.localeCompare(b.id))
       const items = url.searchParams.get('group')==='1' ?
         grouped(matches,(url.searchParams.get('regions') ?? 'Europe,USA,World,Japan').split(',').slice(0,8)) : matches
+      const rank = item => {
+        const title=searchWords(item.title).join(' ')
+        return title===query ? 0 : (' '+title+' ').includes(' '+query+' ') ? 1 : 2
+      }
+      const newest = item => item.versions?.reduce((latest,entry)=>Math.max(latest,entry.updated),item.updated) ?? item.updated
+      items.sort((a,b)=>(sort==='recent' ? newest(b)-newest(a) : sort!=='title' && query ? rank(a)-rank(b) : 0) ||
+        a.title.localeCompare(b.title) || a.id.localeCompare(b.id))
       const publicRecord = ({id,title,name,size,system,cover,wideCover,kind,updated}) => {
         const art = artworkFor(id)
         return {id,title,name,size,system,kind,updated,cover:!!(cover || wideCover || art.portrait || art.wide),
@@ -244,7 +258,7 @@ const server = createServer(async (req,res) => {
         saves:[...new Map((entry.versions ?? [entry]).flatMap(file=>file.saves).map(save=>[save.id,save])).values()]
           .sort((a,b)=>b.updated-a.updated).slice(0,12).map(publicRecord)})
       res.writeHead(200,{'Content-Type':'application/json'}).end(JSON.stringify({
-        version:1,companionVersion:'1.09',systems:[...new Set(all.map(entry=>entry.system))].sort(),total:items.length,artworkAvailable:artworkAvailable(),
+        version:1,companionVersion:'1.13',systems:[...new Set(all.map(entry=>entry.system))].sort(),total:items.length,artworkAvailable:artworkAvailable(),
         items:items.slice((page-1)*24,page*24).map(record),
       }))
       return

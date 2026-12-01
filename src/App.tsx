@@ -18,7 +18,7 @@ import { Brand, isActiveJob } from './components/Ui.tsx'
 import { isAndroid, setSecondDisplay } from './platform/android.ts'
 import { InternetArchiveService } from './services/internet-archive.ts'
 import { activeCollections, activeLists, activeSearchTags, archiveSources, readAddons, writeAddons, type AddonSettings } from './services/addons.ts'
-import { defaults, romExtensions, systems, type ArchiveFileSearch, type ArchiveItem, type ArchiveResult, type ArchiveSort, type ArchiveSource, type AudioSettings, type AvatarProfile, type DownloadJob, type Game, type LibraryEntry, type ProfileAction, type ProfileResult, type Settings } from './types.ts'
+import { defaults, romExtensions, systems, type ArchiveFileSearch, type ArchiveItem, type ArchiveResult, type ArchiveSort, type ArchiveSource, type AudioSettings, type AvatarProfile, type DownloadJob, type Game, type LibraryEntry, type LibrarySort, type ProfileAction, type ProfileResult, type Settings } from './types.ts'
 import { aliases, normalize } from './services/names.ts'
 import { parseSearchTag, type SearchTag } from './services/search-tags.ts'
 
@@ -83,8 +83,9 @@ export default function App() {
       const key = entry.name.toLowerCase()
       const previous = combined.get(key)
       const own = ownTags.get(key)
-      if (own?.extensions?.length || own?.query || own?.system) continue
-      if (!previous || entry.extensions?.length || entry.query || entry.system || (!previous.extensions?.length && !previous.query && !previous.system))
+      if (own?.extensions?.length || own?.query || own?.system || own?.librarySystem || own?.libraryKind) continue
+      if (!previous || entry.extensions?.length || entry.query || entry.system || entry.librarySystem || entry.libraryKind ||
+          (!previous.extensions?.length && !previous.query && !previous.system && !previous.librarySystem && !previous.libraryKind))
         combined.set(key,entry)
     }
     return combined
@@ -96,6 +97,10 @@ export default function App() {
   const [sortOverride,setSortOverride] = useState<ArchiveSort>()
   const quickLists = useMemo(() => activeLists(addonSettings),[addonSettings])
   const quickList = quickLists.find(entry => entry.key === listKey)
+  const libraryList = quickList?.mode === 'library' ? quickList : undefined
+  const favoritesList = quickList?.mode === 'favorites' ? quickList : undefined
+  const archiveLists = quickLists.filter(({mode})=>mode==='files' || mode==='games')
+  const localLists = quickLists.filter(({mode})=>mode==='library' || mode==='favorites')
   const selectedTag = tag ? tagMap.get(tag.toLowerCase()) : undefined
   const [query,setQuery] = useState('')
   const [page,setPage] = useState(1)
@@ -120,10 +125,13 @@ export default function App() {
     ? quickList.extensions.filter(value => tagExtensions.includes(value)) : quickList?.extensions ?? tagExtensions,[quickList,tagExtensions])
   const incompatible = !!quickList?.extensions && !!tagExtensions.length && !extensions.length
   const fileExtensions = extensions.length ? extensions : system ? romExtensions[system] : noExtensions
-  const tagTerm = selectedTag?.query ?? (tagExtensions.length || tagSystem ? undefined : activeTag)
+  const tagTerm = selectedTag?.query ?? (tagExtensions.length || tagSystem || selectedTag?.librarySystem || selectedTag?.libraryKind ? undefined : activeTag)
   const archiveQuery = directLink ? query : [quickList?.query,tagTerm,query].filter(Boolean).join(' ')
-  const librarySystem = selectedTag?.system ?? systemForTag(activeTag)
-  const libraryQuery = [!librarySystem && !tagExtensions.length ? tagTerm : selectedTag?.query,query].filter(Boolean).join(' ')
+  const librarySystem = selectedTag?.librarySystem ?? selectedTag?.system ?? systemForTag(activeTag) ?? libraryList?.librarySystem
+  const libraryKind = selectedTag?.libraryKind ?? libraryList?.libraryKind
+  const libraryQuery = [libraryList?.query,!librarySystem && !tagExtensions.length ? tagTerm : selectedTag?.query,query].filter(Boolean).join(' ')
+  const archiveTags = [...tagMap.values()].filter(entry=>entry.extensions?.length || entry.system || entry.query || !entry.libraryKind && !entry.librarySystem)
+    .map(entry=>entry.name)
   const collections = useMemo(() => activeCollections(addonSettings),[addonSettings])
   const scopedCollections = quickList?.collections ?? collections
   const source = quickList?.source ?? (addonSettings.archiveBrowseEnabled !== false ? browseSource : undefined)
@@ -251,7 +259,7 @@ export default function App() {
   const changeQuery = (value:string) => {
     if (/^https:\/\/archive\.org\//i.test(value.trim()) && addonSettings.archiveEnabled) {
       setView('archive');setArchiveMode('files');setListKey('');setBrowseSource(undefined);setSortOverride(undefined)
-    } else if ((view === 'home' || view === 'addons' || view === 'favorites') && value.trim()) {
+    } else if ((view === 'home' || view === 'addons' || view === 'favorites' && !favoritesList) && value.trim()) {
       setView(address || !addonSettings.archiveEnabled ? 'library' : 'archive')
     }
     setArchiveItem(undefined)
@@ -270,12 +278,19 @@ export default function App() {
   }
   const pickList = (key:string, builtIn?:ArchiveSource) => {
     const list = quickLists.find(entry => entry.key === key)
-    setListKey(key);setBrowseSource(builtIn);setArchiveMode(list?.mode ?? 'files');setSortOverride(undefined)
+    setListKey(key);setBrowseSource(builtIn);setArchiveMode(list?.mode === 'games' ? 'games' : 'files');setSortOverride(undefined)
     setTag(undefined);setPage(1);setArchiveItem(undefined);setPreview(undefined)
     setQuery('')
   }
   const openAddonList = (key:string) => {
-    setView('archive');pickList(key);window.scrollTo({top:0})
+    const list=quickLists.find(entry=>entry.key===key)
+    setView(list?.mode === 'library' ? 'library' : list?.mode === 'favorites' ? 'favorites' : 'archive')
+    pickList(key);window.scrollTo({top:0})
+  }
+  const openTag = (selected?:string) => {
+    const definition = selected ? tagMap.get(selected.toLowerCase()) : undefined
+    navigate(address || !addonSettings.archiveEnabled || !!definition?.libraryKind && !definition.extensions?.length
+      ? 'library' : 'archive',selected)
   }
   const saveFavorite = (favorite:Favorite, remove = false) => {
     const previous = favorites.find(entry => entry.key === favorite.key)
@@ -368,12 +383,17 @@ export default function App() {
           <button aria-current={view === 'favorites' ? 'page' : undefined} onClick={() => navigate('favorites')}><Star aria-hidden />Favorites</button>
           <button aria-current={view === 'addons' ? 'page' : undefined} onClick={() => navigate('addons')}><PackagePlus aria-hidden />Add-ons</button>
         </nav>
+        {(isLibrary || view==='favorites') && localLists.length>0 && <div className="filters" role="group" aria-label="Library quick lists">
+          <button aria-pressed={!libraryList && !favoritesList} onClick={()=>switchSource('library')}>All library files</button>
+          {localLists.map(list=><button key={list.key} title={list.pack} aria-pressed={quickList?.key===list.key}
+            onClick={()=>openAddonList(list.key)}>{list.name}</button>)}
+        </div>}
         {isArchive && <>
-          {(addonSettings.archiveBrowseEnabled !== false || quickLists.length > 0) && <div className="filters" role="group" aria-label="Archive quick lists">
+          {(addonSettings.archiveBrowseEnabled !== false || archiveLists.length > 0) && <div className="filters" role="group" aria-label="Archive quick lists">
             <button aria-pressed={!quickList && !source} onClick={() => pickList('')}>All sources</button>
             {addonSettings.archiveBrowseEnabled !== false && (Object.entries(archiveSources) as [ArchiveSource,string][]).map(([id,label]) =>
               <button key={id} aria-pressed={!quickList && source === id} onClick={() => pickList('',id)}>{label}</button>)}
-            {quickLists.map(list => <button key={list.key} title={list.pack} aria-pressed={quickList?.key === list.key}
+            {archiveLists.map(list => <button key={list.key} title={list.pack} aria-pressed={quickList?.key === list.key}
               onClick={() => pickList(list.key)}>{list.name}</button>)}
           </div>}
           <div className="archive-tools">
@@ -394,9 +414,9 @@ export default function App() {
             </select>}
           </div>
         </>}
-        {(isArchive || isLibrary) && tags.length > 0 && <div className="filters" role="group" aria-label="Filter by search tag">
+        {(isArchive ? archiveTags.length>0 : isLibrary && tags.length>0) && <div className="filters" role="group" aria-label="Filter by search tag">
           <button aria-pressed={!tag} onClick={() => {setTag(undefined);setArchiveItem(undefined);setPage(1)}}>All results</button>
-          {tags.map(entry => <button aria-pressed={tag === entry} key={entry}
+          {(isArchive ? archiveTags : tags).map(entry => <button aria-pressed={tag === entry} key={entry}
             onClick={() => {
               const next = tag === entry ? undefined : entry
               const definition = next ? tagMap.get(next.toLowerCase()) : undefined
@@ -408,16 +428,22 @@ export default function App() {
         </div>}
       </div>
 
-      {view === 'home' && !isArchive && <Home browse={selected => navigate(address || !addonSettings.archiveEnabled ? 'library' : 'archive',selected)} tags={tags}
+      {view === 'home' && !isArchive && <Home browse={openTag} tags={tags}
         personalCount={personalTags.length} addTag={name => saveTags([...personalTags,name])} removeTag={removeTag}
         library={() => navigate('library')} archive={addonSettings.archiveEnabled ? () => navigate('archive') : undefined}
         favorites={() => navigate('favorites')} addons={() => navigate('addons')} downloads={() => setPanel('downloads')} jobs={jobs}/>}
       {view === 'addons' && <Addons settings={addonSettings} save={saveAddons} restoreTags={restoreTags} openList={openAddonList}/>}
-      {isLibrary && <Library key={address} address={address}
-        query={libraryQuery} initialSystem={librarySystem ?? ''} extensions={tagExtensions} revision={libraryRevision}
+      {isLibrary && <Library key={address+'|'+(libraryList?.key ?? '')} address={address}
+        query={libraryQuery} initialSystem={librarySystem ?? ''} initialKind={libraryKind}
+        initialSort={libraryList?.sort as LibrarySort | undefined} heading={libraryList?.name}
+        extensions={tagExtensions.length ? tagExtensions : libraryList?.extensions ?? noExtensions} revision={libraryRevision}
         configure={() => editConnection(false)} configureStorage={()=>openSettings('downloads')}
         open={openLibrary} preview={dual ? highlightLibrary : undefined}/>}
-      {view === 'favorites' && <Favorites entries={favorites} open={openFavorite} remove={entry => saveFavorite(entry,true)}/>}
+      {view === 'favorites' && <Favorites key={favoritesList?.key ?? 'favorites'}
+        entries={favoritesList ? favorites.filter(entry=>entry.kind!=='item' &&
+          normalize(entry.title).includes(normalize([favoritesList.query,query].filter(Boolean).join(' ')))) : favorites}
+        heading={favoritesList?.name} initialSort={favoritesList?.sort==='title' ? 'title' : undefined}
+        open={openFavorite} remove={entry => saveFavorite(entry,true)}/>}
 
       {isArchive && incompatible && <p className="feedback">This tag and list have no file formats in common.</p>}
       {isArchive && !incompatible && !gameSearch && <ArchiveFiles key={JSON.stringify([archiveQuery.trim(),fileExtensions,listKey,source,sort])} query={archiveQuery}
@@ -449,7 +475,9 @@ export default function App() {
               {result.games.map(entry => <GameCard key={entry.id} game={entry} open={open} preview={dual ? highlight : undefined}
                 artworkEnabled={addonSettings.artworkEnabled !== false} artworkProvider={addonSettings.artworkProvider}/>)}
             </div> : !loading && (hasGameSources
-              ? <p className="feedback">{query.trim() ? 'No matching games found.' : 'No supported games found.'}</p>
+              ? <div className="feedback"><p>{query.trim() ? 'No matching games in the enabled Archive items.' : 'No supported games found.'}</p>
+                  {address && <button className="soft-button" onClick={()=>switchSource('library')}>Search your library</button>}
+                </div>
               : <div className="feedback">Enable a source to search by game title.
                   <button className="soft-button" onClick={() => navigate('addons')}>Open Add-ons</button>
                 </div>)}

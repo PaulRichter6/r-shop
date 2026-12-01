@@ -1,12 +1,17 @@
-export const systems = ['NES', 'SNES', 'N64', 'GameCube', 'Wii', 'GBA', 'DS', '3DS', 'Switch', 'Game Boy', 'GBC', 'Master System'] as const
+export const systems = ['NES', 'SNES', 'N64', 'GameCube', 'Wii', 'GBA', 'DS', '3DS', 'Switch', 'Game Boy', 'GBC', 'Master System',
+  'Wii U','Xbox','Xbox 360','PSP','PlayStation','PlayStation 2','PlayStation 3','PC'] as const
 export type System = typeof systems[number]
 export const folders: Record<System, string> = { NES:'nes', SNES:'snes', N64:'n64', GameCube:'gc', Wii:'wii', GBA:'gba', DS:'nds', '3DS':'3ds', Switch:'switch',
-  'Game Boy':'gb', GBC:'gbc', 'Master System':'mastersystem' }
+  'Game Boy':'gb', GBC:'gbc', 'Master System':'mastersystem', 'Wii U':'wiiu', Xbox:'xbox', 'Xbox 360':'xbox360',
+  PSP:'psp', PlayStation:'psx', 'PlayStation 2':'ps2', 'PlayStation 3':'ps3', PC:'pc' }
 export const romExtensions: Record<System, string[]> = {
   NES:['nes', 'fds', 'unf', 'unif'], SNES:['sfc', 'smc'], N64:['z64', 'v64', 'n64'],
   GameCube:['iso', 'gcm', 'rvz', 'gcz'], Wii:['iso', 'wbfs', 'rvz', 'wia'],
   GBA:['gba'], DS:['nds', 'dsi'], '3DS':['3ds', 'cci', 'cxi', 'cia'], Switch:['nsp','xci','nro','nsz','xcz'],
   'Game Boy':['gb'], GBC:['gbc'], 'Master System':['sms'],
+  'Wii U':['wua','wud','wux','rpx'], Xbox:['xbe','iso','xiso'], 'Xbox 360':['xex','iso','xiso'],
+  PSP:['iso','cso','zso','pbp','chd'], PlayStation:['bin','cue','chd','pbp','iso','m3u'],
+  'PlayStation 2':['iso','chd','cso','zso','elf'], 'PlayStation 3':['iso','pkg','self'], PC:['exe','msi','appimage','iso'],
 }
 export const regions = ['Europe', 'USA', 'World', 'Japan'] as const
 export type Region = typeof regions[number]
@@ -122,6 +127,7 @@ export interface DeviceCatalog {items:DeviceGame[];limited:boolean}
 export interface SaveVersion {id:string;name:string;size:number;date:number}
 export interface LibraryDiagnostics {version:string;games:number;systems:number}
 export type LibraryKind = 'Game'|'Port'|'Recomp'|'Save'|'BIOS'
+export type LibrarySort = 'relevance'|'recent'|'title'
 export type LibraryArtworkVariant = 'portrait'|'wide'
 export type LibraryArtworkProvider = 'steamgriddb'|'screenscraper'
 export interface ScreenScraperCredentials {devid:string;devpassword:string;ssid:string;sspassword:string}
@@ -175,7 +181,7 @@ export interface ArchiveItemsPage {
 export interface DesktopApi {
   libraryAddress?(): Promise<string>
   connectLibrary?(address:string, token:string): Promise<string>
-  libraryCatalog?(query:string, system:string, page:number, extensions:string[], signal:AbortSignal, kind?:LibraryKind, missing?:string): Promise<LibraryCatalog>
+  libraryCatalog?(query:string, system:string, page:number, extensions:string[], signal:AbortSignal, kind?:LibraryKind, missing?:string, sort?:LibrarySort): Promise<LibraryCatalog>
   libraryArtwork?(id:string,query:string,variant:LibraryArtworkVariant,provider?:LibraryArtworkProvider):Promise<LibraryArtworkResult>
   saveLibraryArtwork?(id:string,query:string,variant:LibraryArtworkVariant,url:string):Promise<void>
   flagLibraryArtwork?(id:string,variant:LibraryArtworkVariant,review:boolean):Promise<void>

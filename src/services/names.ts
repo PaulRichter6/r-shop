@@ -36,6 +36,9 @@ const platformNames: Record<System, string[]> = {
   DS: ['nds', 'nintendo ds'], '3DS': ['3ds', 'nintendo 3ds'], Switch: ['nintendo switch', 'switch'],
   'Game Boy':['game boy','gameboy','gb'], GBC:['game boy color','gameboy color','gbc'],
   'Master System':['master system','sms'],
+  'Wii U':['wii u','wiiu'], Xbox:['original xbox','microsoft xbox','xbox'], 'Xbox 360':['xbox 360','xbox360','x360'],
+  PSP:['playstation portable','psp'], PlayStation:['playstation 1','playstation','psx','ps1'],
+  'PlayStation 2':['playstation 2','ps2'], 'PlayStation 3':['playstation 3','ps3'], PC:['windows games','pc games','ms dos','windows','pc'],
 }
 export const aliases = platformNames
 export function identifySystem(value: string) {
@@ -45,6 +48,8 @@ export function identifySystem(value: string) {
   )
   const specific = matches.filter(system => !(system === 'NES' && haystack.includes(' super famicom ')) &&
     !(system === 'Game Boy' && (matches.includes('GBA') || matches.includes('GBC'))) &&
+    !(system === 'Xbox' && matches.includes('Xbox 360')) &&
+    !(system === 'PlayStation' && (matches.includes('PlayStation 2') || matches.includes('PlayStation 3') || matches.includes('PSP'))) &&
     !(system === 'Wii' && haystack.includes(' wii u ')) &&
     !(system === 'Switch' && haystack.includes(' switch 2 ')))
   return specific.length === 1 ? specific[0] : undefined

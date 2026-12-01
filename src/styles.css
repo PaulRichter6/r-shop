@@ -225,6 +225,7 @@ svg.lucide {
   padding-block: var(--space-4);
 }
 .navigation[data-archive=true] { display: grid; grid-template-columns: minmax(0,1fr); align-items: start; gap: var(--space-2); }
+.navigation:has([aria-label="Library quick lists"]) { display: grid; grid-template-columns: minmax(0,1fr); align-items: start; gap: var(--space-2); }
 .tabs, .filters { display: flex; align-items: center; gap: var(--space-1); }
 .tabs { flex: none; }
 .tabs button, .filters button { color: var(--secondary); }

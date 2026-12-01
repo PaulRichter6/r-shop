@@ -1,6 +1,6 @@
 import { ArrowDownToLine, ArrowLeft, ArrowRight, Gamepad2, Image, LibraryBig, Server, Star } from 'lucide-react'
 import { useEffect, useState, type FormEvent } from 'react'
-import type { ArchiveItem, DeviceGame, Game, LibraryArtworkProvider, LibraryArtworkResult, LibraryArtworkVariant, LibraryCatalog, LibraryDiagnostics, LibraryEntry, LibraryKind, SaveVersion } from '../types.ts'
+import type { ArchiveItem, DeviceGame, Game, LibraryArtworkProvider, LibraryArtworkResult, LibraryArtworkVariant, LibraryCatalog, LibraryDiagnostics, LibraryEntry, LibraryKind, LibrarySort, SaveVersion } from '../types.ts'
 import { Overlay } from './Overlay.tsx'
 import { Artwork, PanelHeading } from './Ui.tsx'
 import { DeviceGames, SaveTools } from './LibraryTools.tsx'
@@ -78,14 +78,16 @@ export function LibraryConnection({address,close,connected}: {address:string;clo
   </Overlay>
 }
 
-export function Library({address,query,initialSystem,extensions,configure,configureStorage,open,preview,revision}: {
+export function Library({address,query,initialSystem,initialKind,initialSort,heading,extensions,configure,configureStorage,open,preview,revision}: {
   address:string;query:string;initialSystem:string;extensions:string[];configure:()=>void
+  initialKind?:LibraryKind;initialSort?:LibrarySort;heading?:string
   configureStorage:()=>void
   open:(entry:LibraryEntry)=>void;preview?:(entry:LibraryEntry)=>void
   revision:number
 }) {
   const [system,setSystem] = useState(initialSystem)
-  const [kind,setKind] = useState<LibraryKind>()
+  const [kind,setKind] = useState<LibraryKind | undefined>(initialKind)
+  const [sort,setSort] = useState<LibrarySort>(initialSort ?? 'relevance')
   const [device,setDevice] = useState(false)
   const [missing,setMissing] = useState('')
   const [page,setPage] = useState(1)
@@ -94,19 +96,20 @@ export function Library({address,query,initialSystem,extensions,configure,config
   const [loading,setLoading] = useState(false)
   const [error,setError] = useState('')
   useEffect(()=>{setSystem(initialSystem);setPage(1)},[initialSystem])
+  useEffect(()=>{setKind(initialKind);setPage(1)},[initialKind])
   useEffect(()=>{setPage(1)},[query,extensions])
   useEffect(() => {
     if (device || !address || !window.cartridge?.libraryCatalog) return
     const abort = new AbortController()
     setLoading(true);setError('')
     const timer = setTimeout(() => {
-      void window.cartridge!.libraryCatalog!(query,system,page,extensions,abort.signal,kind,missing)
+      void window.cartridge!.libraryCatalog!(query,system,page,extensions,abort.signal,kind,missing,sort)
         .then(value => {if (!abort.signal.aborted) setResult(value)})
         .catch(reason => {if (!abort.signal.aborted) {setResult(undefined);setError(reason instanceof Error ? reason.message : 'Library unavailable.')}})
         .finally(() => {if (!abort.signal.aborted) setLoading(false)})
     },160)
     return () => {clearTimeout(timer);abort.abort()}
-  }, [address,query,system,kind,page,extensions,retry,revision,device,missing])
+  }, [address,query,system,kind,page,extensions,retry,revision,device,missing,sort])
   useEffect(() => {
     if (!address) return
     const interval = setInterval(() => setRetry(value=>value+1),30_000)
@@ -121,7 +124,7 @@ export function Library({address,query,initialSystem,extensions,configure,config
   const go = (value:number) => {setPage(value);window.scrollTo({top:0})}
   return <section className="results" aria-labelledby="library-title">
     <header className="results-heading">
-      <div><h1 className="view-title" id="library-title">Your library</h1>
+      <div><h1 className="view-title" id="library-title">{heading ?? 'Your library'}</h1>
         {address && <p className="muted">{new URL(address).host}</p>}</div>
       {window.cartridge?.connectLibrary && <button className="soft-button" onClick={configure}>
         <Server aria-hidden/>{address ? 'Connection' : 'Connect server'}
@@ -143,6 +146,12 @@ export function Library({address,query,initialSystem,extensions,configure,config
       }}>
         <option value="">All artwork</option><option value="portrait">Missing cover</option>
         <option value="wide">Missing wide preview</option><option value="review">Needs review</option>
+      </select></label>
+      <label className="field library-art-filter"><span>Sort by</span><select
+        value={sort} onChange={event=>{setSort(event.target.value as LibrarySort);go(1)}}>
+        <option value="relevance">Relevance</option>
+        <option value="recent">Recently modified</option>
+        <option value="title">Title A–Z</option>
       </select></label>
       {!!result?.systems.length && <div className="filters" role="group" aria-label="Library systems">
         <button aria-pressed={!system} onClick={() => {setSystem('');go(1)}}>All systems</button>
@@ -310,12 +319,14 @@ export function LibraryDetail({entry,close,queued,configure,favorite,toggle,revi
   </Overlay>
 }
 
-export function Favorites({entries,open,remove}: {entries:Favorite[];open:(entry:Favorite)=>void;remove:(entry:Favorite)=>void}) {
-  const [sort,setSort] = useState('recent')
+export function Favorites({entries,open,remove,heading,initialSort}: {
+  entries:Favorite[];open:(entry:Favorite)=>void;remove:(entry:Favorite)=>void;heading?:string;initialSort?:'title'|'recent'
+}) {
+  const [sort,setSort] = useState<string>(initialSort ?? 'recent')
   const ordered = sort === 'title' ? [...entries].sort((a,b)=>a.title.localeCompare(b.title)) :
     sort === 'source' ? [...entries].sort((a,b)=>a.kind.localeCompare(b.kind) || a.title.localeCompare(b.title)) : entries
   return <section className="results">
-    <div className="results-heading"><h1 className="view-title">Favorites</h1>
+    <div className="results-heading"><h1 className="view-title">{heading ?? 'Favorites'}</h1>
       {!!entries.length && <label className="field"><span>Sort by</span><select value={sort} onChange={event=>setSort(event.target.value)}>
         <option value="recent">Date saved</option><option value="title">Title</option><option value="source">Source</option>
       </select></label>}

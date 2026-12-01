@@ -1,4 +1,4 @@
-import { systems, type ArchiveCollection, type ArchiveSort, type ArchiveSource, type LibraryArtworkProvider, type System } from '../types.ts'
+import { systems, type ArchiveCollection, type ArchiveSort, type ArchiveSource, type LibraryArtworkProvider, type LibraryKind, type System } from '../types.ts'
 import { parseSearchTag, type SearchTag } from './search-tags.ts'
 
 export interface AddonPack {
@@ -12,13 +12,15 @@ export interface AddonPack {
 export interface AddonList {
   id:string
   name:string
-  mode:'files'|'games'
+  mode:'files'|'games'|'library'|'favorites'
   sort:ArchiveSort
   items?:string[]
   source?:ArchiveSource
   system?:System
   query?:string
   extensions?:string[]
+  librarySystem?:string
+  libraryKind?:LibraryKind
 }
 export const archiveSources = {gutenberg:'Books',librivoxaudio:'Audiobooks'} as const
 export const archiveSorts:ArchiveSort[] = ['relevance','popular','recent','title','listed']
@@ -63,7 +65,8 @@ function parseList(value:unknown, collections:ArchiveCollection[]):AddonList {
   const list = value as Partial<AddonList> | null
   if (!list || typeof list.id !== 'string' || !packId.test(list.id) ||
       typeof list.name !== 'string' || !list.name.trim() || list.name.trim().length > 40 ||
-      (list.mode !== 'files' && list.mode !== 'games')) throw new Error('Each list needs an id, a name and a files or games mode.')
+      !['files','games','library','favorites'].includes(list.mode ?? '')) throw new Error('Each list needs an id, a name and a supported mode.')
+  const mode=list.mode!
   const sort = list.sort ?? (list.mode === 'games' ? 'listed' : 'relevance')
   if (!archiveSorts.includes(sort)) throw new Error('Choose a supported list sort.')
   const items = list.items
@@ -71,13 +74,22 @@ function parseList(value:unknown, collections:ArchiveCollection[]):AddonList {
       new Set(items).size !== items.length || items.some(id => !collections.some(entry => entry.identifier === id))))
     throw new Error('Each list item must reference a unique Archive identifier declared in this package.')
   const source = list.source
+  const {name,system,query,extensions,librarySystem,libraryKind} = parseSearchTag(list)
+  if (mode === 'library' || mode === 'favorites') {
+    if (items !== undefined || source !== undefined || system !== undefined || sort==='listed' || sort==='popular')
+      throw new Error('Library and favorites lists use local filters and sorting.')
+    if (mode === 'favorites' && (extensions || librarySystem || libraryKind))
+      throw new Error('Favorites lists filter by title.')
+    return {id:list.id,name,mode,sort,...(query ? {query} : {}),...(extensions ? {extensions} : {}),
+      ...(librarySystem ? {librarySystem} : {}),...(libraryKind ? {libraryKind} : {})}
+  }
+  if (librarySystem || libraryKind) throw new Error('Library filters require a library quick list.')
   if (source !== undefined && source !== 'gutenberg' && source !== 'librivoxaudio') throw new Error('Choose a built-in Archive source or list item IDs.')
   if (Boolean(items) === Boolean(source) || (list.mode === 'games' && !items))
     throw new Error('Each list needs one source. Games lists use Archive item IDs.')
   if ((sort === 'listed' && !items) || (sort === 'popular' && items))
     throw new Error('Use listed order for item lists and Archive popularity for built-in sources.')
-  const {name,system,query,extensions} = parseSearchTag(list)
-  return {id:list.id,name,mode:list.mode,sort,...(items ? {items} : {source}),
+  return {id:list.id,name,mode,sort,...(items ? {items} : {source}),
     ...(system ? {system} : {}),...(query ? {query} : {}),...(extensions ? {extensions} : {})}
 }
 
@@ -122,7 +134,7 @@ export function parseAddon(text: string): AddonPack {
 }
 
 export function createAddon(name:string, lines:string, system?:System, tagLines = '',
-  list?:{name:string;mode:AddonList['mode']}): AddonPack {
+  list?:{name:string;mode:'files'|'games'}): AddonPack {
   const id = name.trim().toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-+|-+$/g,'').slice(0,48) || 'collection'
   const collections = lines.split(/\r?\n/).map(line => line.trim()).filter(Boolean).map(identifier => ({identifier,system}))
   const tags = tagLines.split(/\r?\n/).map(line => line.trim()).filter(Boolean).map(line => {

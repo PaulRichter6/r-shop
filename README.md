@@ -2,7 +2,7 @@
 
 **A self-hosted game library and Archive downloader for Android handhelds.** Browse your server from a phone or handheld, save favorites, and download the files you choose. On a single screen, tap a tile for details. On compatible two-screen devices, the second screen previews the focused entry.
 
-[Download Alpha 1.12](https://github.com/PaulRichter6/r-shop/releases/tag/alpha-1.12) · [All releases](https://github.com/PaulRichter6/r-shop/releases) · [Report a bug](https://github.com/PaulRichter6/r-shop/issues/new)
+[Download Alpha 1.13](https://github.com/PaulRichter6/r-shop/releases/tag/alpha-1.13) · [All releases](https://github.com/PaulRichter6/r-shop/releases) · [Report a bug](https://github.com/PaulRichter6/r-shop/issues/new)
 
 <p>
   <img src="docs/screenshots/android-home.png" alt="r Shop home screen" width="240">
@@ -59,7 +59,9 @@ Import a JSON file or paste JSON in **Add-ons → Community**. Packages stay loc
 
 I maintain r Shop and its import tools. Add-on authors are responsible for what they create and share. Users choose which packages they enable and which files they access.
 
-Version 1 accepts up to 16 distinct Archive item identifiers, 32 search tags and 12 quick lists. Enabled lists appear at the top of **Archive**. An item list can open in **Files** or **Games**, with an optional system, search term and file extensions. Use `listed` to preserve the order of the items, `title` for A–Z, `recent` for date, or `relevance` for title matches. A built-in source list uses `source` (`gutenberg` or `librivoxaudio`) in place of `items`, opens in Files, and can sort by `popular`. Tags can specify a system, file extensions, or a search term. The Archive item ID below is illustrative.
+Version 1 accepts up to 16 distinct Archive item identifiers, 32 search tags and 12 quick lists. Enabled Archive lists appear at the top of **Archive**. An item list can open in **Files** or **Games**, with an optional system, search term and file extensions. Use `listed` to preserve the order of the items, `title` for A–Z, `recent` for date, or `relevance` for title matches. A built-in source list uses `source` (`gutenberg` or `librivoxaudio`) in place of `items`, opens in Files, and can sort by `popular`. Tags can specify a system, file extensions, or a search term. The Archive item ID below is illustrative.
+
+Lists with `mode: "library"` open the connected companion. Use `librarySystem` for the displayed platform, `libraryKind` for `Game`, `Port`, `Recomp`, `Save` or `BIOS`, and `query` to prefilter by title. A list with `mode: "favorites"` opens saved games. These modes do not require Archive items. Library lists can sort by title, relevance or file modification time with the 1.13 companion. Tags can also use `librarySystem` and `libraryKind`.
 
 ```json
 {

@@ -41,7 +41,12 @@ export function LibrarySettingsPanel({address,connect,refresh}: {address:string;
           secrets[key]?.trim() ? [[key,secrets[key]!.trim()]] : []))
         await send({action:'configure',provider:values.provider,automatic:values.automatic,...fields})
         setSecrets({})
-        setStatus(action==='change' ? 'Credentials saved' : 'Credentials removed')
+        refresh()
+        if (action==='change') {
+          setStatus('Credentials saved on server')
+          await send({action:'test'})
+          setStatus('Artwork connection verified')
+        } else setStatus('Credentials removed')
       } else {
         await send({action})
         if (action==='rescan') refresh()
@@ -95,7 +100,7 @@ export function LibrarySettingsPanel({address,connect,refresh}: {address:string;
         </>}
         <div className="row-actions">
           <button type="button" className="soft-button" disabled={waiting || !Object.values(secrets).some(value=>value.trim())}
-            onClick={()=>void run('change')}>Save credentials</button>
+            onClick={()=>void run('change')}>Save and test credentials</button>
           <button type="button" className="soft-button" disabled={waiting || !ready}
             onClick={()=>void run('test')}>Test connection</button>
           {ready && <button type="button" className="text-button" disabled={waiting} onClick={()=>void run('remove')}>Remove credentials</button>}

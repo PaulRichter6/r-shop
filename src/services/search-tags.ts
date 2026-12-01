@@ -1,10 +1,12 @@
-import { systems, type System } from '../types.ts'
+import { systems, type LibraryKind, type System } from '../types.ts'
 
 export interface SearchTag {
   name:string
   extensions?:string[]
   query?:string
   system?:System
+  librarySystem?:string
+  libraryKind?:LibraryKind
 }
 
 export function parseSearchTag(value:unknown):SearchTag {
@@ -20,7 +22,14 @@ export function parseSearchTag(value:unknown):SearchTag {
     throw new Error('A tag search term can contain up to 120 characters.')
   const query = tag.query?.trim()
   if (tag.system !== undefined && !systems.includes(tag.system)) throw new Error('Choose a supported system.')
-  return {name,...(extensions.length ? {extensions} : {}),...(query ? {query} : {}),...(tag.system ? {system:tag.system} : {})}
+  const librarySystem = tag.librarySystem
+  const libraryKind = tag.libraryKind
+  if (librarySystem !== undefined && (typeof librarySystem !== 'string' || !/^[\p{L}\d ._+-]{1,40}$/u.test(librarySystem.trim())))
+    throw new Error('Enter a library system of up to 40 characters.')
+  if (libraryKind !== undefined && !['Game','Port','Recomp','Save','BIOS'].includes(libraryKind))
+    throw new Error('Choose a supported library file type.')
+  return {name,...(extensions.length ? {extensions} : {}),...(query ? {query} : {}),...(tag.system ? {system:tag.system} : {}),
+    ...(librarySystem ? {librarySystem:librarySystem.trim()} : {}),...(libraryKind ? {libraryKind} : {})}
 }
 
 export function matchesExtension(path:string, extensions:readonly string[]) {

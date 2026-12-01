@@ -60,7 +60,7 @@ function ArtworkAddon({enabled,toggle,provider,selectProvider}: {
   return <article className="addon-card">
     <div className="addon-row">
       <span className="tile-icon"><Image aria-hidden /></span>
-      <div><h2>Game artwork</h2><p>Load covers and screenshots for Archive games.</p></div>
+      <div><h2>Game artwork</h2><p>Load covers and screenshots for Archive games. Set up server library artwork in Settings → Sources.</p></div>
       <label className="toggle addon-toggle"><input type="checkbox" checked={enabled}
         aria-label="Enable game artwork" onChange={event => toggle(event.target.checked)}/>
         {enabled ? 'Enabled' : 'Disabled'}
@@ -126,7 +126,7 @@ export function Addons({settings, save, restoreTags, openList}: {
   const [tags,setTags] = useState('')
   const [system,setSystem] = useState<System>()
   const [listName,setListName] = useState('')
-  const [listMode,setListMode] = useState<AddonList['mode']>('files')
+  const [listMode,setListMode] = useState<Extract<AddonList['mode'],'files'|'games'>>('files')
   const [shared,setShared] = useState<AddonPack>()
   const [replacement,setReplacement] = useState<AddonPack>()
   const [confirm,setConfirm] = useState<string>()
@@ -268,7 +268,7 @@ export function Addons({settings, save, restoreTags, openList}: {
               <input value={listName} maxLength={40} onChange={event => setListName(event.target.value)}/>
             </label>
             {listName.trim() && <label className="field"><span>Open quick list as</span>
-              <select value={listMode} onChange={event => setListMode(event.target.value as AddonList['mode'])}>
+              <select value={listMode} onChange={event => setListMode(event.target.value as typeof listMode)}>
                 <option value="files">Files</option>
                 <option value="games">Games</option>
               </select>
@@ -308,8 +308,9 @@ export function Addons({settings, save, restoreTags, openList}: {
             <label className="toggle addon-toggle"><input type="checkbox" checked={enabled} aria-label={'Enable ' + pack.name}
               onChange={() => run(() => save(toggleAddon(settings,pack.id)))}/>{enabled ? 'Enabled' : 'Disabled'}</label>
           </div>
-          {enabled && settings.archiveEnabled && !!pack.lists?.length && <div className="filters" role="group" aria-label={pack.name+' quick lists'}>
-            {pack.lists.map(list => <button key={list.id} onClick={() => openList(pack.id+'/'+list.id)}>{list.name}</button>)}
+          {enabled && !!pack.lists?.length && <div className="filters" role="group" aria-label={pack.name+' quick lists'}>
+            {pack.lists.filter(list=>settings.archiveEnabled || list.mode==='library' || list.mode==='favorites')
+              .map(list => <button key={list.id} onClick={() => openList(pack.id+'/'+list.id)}>{list.name}</button>)}
           </div>}
           <div className="row-actions">
             {!!pack.collections.length && <button className="soft-button" disabled={checking !== undefined}

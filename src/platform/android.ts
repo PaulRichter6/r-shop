@@ -119,13 +119,14 @@ export function installAndroidApi() {
     screenReady=undefined
     throw error
   })
-  const screenSystems:Record<System,number> = {NES:3,SNES:4,N64:14,GameCube:13,Wii:16,GBA:12,DS:15,'3DS':17,Switch:225,
-    'Game Boy':9,GBC:10,'Master System':2}
+  const screenSystems:Partial<Record<System,number>> = {NES:3,SNES:4,N64:14,GameCube:13,Wii:16,GBA:12,DS:15,'3DS':17,Switch:225,
+    'Game Boy':9,GBC:10,'Master System':2,'Wii U':18,PSP:61,PlayStation:57,'PlayStation 2':58}
   type ScreenArt = {artwork?:string;screenshot?:string}
   const screenResults = new Map<string,Promise<ScreenArt>>()
   function screen(game:Game):Promise<ScreenArt> {
     if (!game.system || !game.archive) return Promise.resolve({})
     const system = screenSystems[game.system]
+    if (!system) return Promise.resolve({})
     const title = game.title.trim().slice(0,120)
     const id = system+':'+normalize(title)
     const saved = screenResults.get(id)
@@ -292,10 +293,10 @@ export function installAndroidApi() {
   const api: DesktopApi = {
     libraryAddress,
     connectLibrary:(address,token) => call<string>('library-connect',{address,token}),
-    libraryCatalog:async (query,system,page,extensions,signal,kind,missing) => {
+    libraryCatalog:async (query,system,page,extensions,signal,kind,missing,sort) => {
       const {regionOrder} = await getSettings()
       const result = await call<LibraryCatalog>('library-catalog',{query:query.slice(0,160),system,page,extensions:extensions.join(','),
-        kind,missing,regions:regionOrder.join(',')},signal)
+        kind,missing,sort,regions:regionOrder.join(',')},signal)
       if (!Array.isArray(result.items) || !Array.isArray(result.systems) || !Number.isSafeInteger(result.total) || result.total < 0)
         throw new Error('Invalid library catalog.')
       return {...result,items:result.items.filter(entry => entry && /^[a-f0-9]{32}$/.test(entry.id) && typeof entry.title === 'string' &&

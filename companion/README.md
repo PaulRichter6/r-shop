@@ -15,6 +15,8 @@ Folder matching ignores capitalization, spaces, hyphens, and underscores. You ca
 
 The catalog recognizes ROMs, `ports`, `recomps`, `BIOS`, and save folders such as `saves1`. It links saves and states to a game when the filename, system and edition information give a unique match. A paired image such as `Example.state3.png` is shown beside the save. BIOS names and system subfolders assign firmware to the corresponding system, and unmatched items stay under Unknown. The companion skips key files such as `prod.keys`. Ports and recompilations are listed as downloadable files and are never executed by the companion.
 
+Alpha 1.13 adds folder aliases for Xbox, Xbox 360, PlayStation 3 and PC. Keep files such as `.xiso`, `.xex`, `.pkg`, `.wua` and PC installers in their platform folders. For a title stored as multiple unrelated files, an archive in that folder lets you download them together.
+
 Artwork under a system's `images` folder supports names such as `Example-image.png` and `Example-marquee.png` for standard and wide artwork.
 
 ## Start the server
