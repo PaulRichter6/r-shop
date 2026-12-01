@@ -22,10 +22,11 @@ import java.util.Arrays;
 import java.util.regex.Pattern;
 
 final class AppUpdater {
-    private static final String REPO = "PaulRichter6/r-shop";
+    private static final String RELEASES = "https://api.github.com/repositories/1476484232/releases?per_page=24";
     private static final long DAILY = 24 * 60 * 60 * 1000L;
     private static final long MAX_APK = 128L * 1024 * 1024;
     private static final Pattern TAG = Pattern.compile("alpha-(\\d{1,4})\\.(\\d{2})");
+    private static final Pattern RELEASE_PATH = Pattern.compile("/[A-Za-z0-9-]{1,39}/[A-Za-z0-9_.-]{1,100}");
     private final MainActivity activity;
     private final SharedPreferences cache;
 
@@ -45,7 +46,7 @@ final class AppUpdater {
         long current = number("alpha-"+version.replaceFirst("-alpha$", ""));
         long now = System.currentTimeMillis();
         if (force || !cache.contains("last-check") || now-cache.getLong("last-check",0) >= DAILY || now < cache.getLong("last-check",0)) {
-            HttpsURLConnection http = NativeBridge.connect(new URL("https://api.github.com/repos/"+REPO+"/releases?per_page=24"));
+            HttpsURLConnection http = NativeBridge.connect(new URL(RELEASES));
             http.setConnectTimeout(7000);
             http.setReadTimeout(9000);
             http.setRequestProperty("Accept","application/vnd.github+json");
@@ -61,14 +62,14 @@ final class AppUpdater {
                         long candidate = number(tag);
                         if (release.optBoolean("draft") || candidate <= newest) continue;
                         String filename = "r-Shop-Alpha-"+tag.substring(6)+".apk";
-                        String url = "https://github.com/"+REPO+"/releases/download/"+tag+"/"+filename;
                         JSONArray assets = release.optJSONArray("assets");
                         if (assets == null) continue;
                         for (int j=0;j<assets.length();j++) {
                             JSONObject asset = assets.getJSONObject(j);
+                            String url = asset.optString("browser_download_url");
                             String digest = asset.optString("digest");
                             long size = asset.optLong("size");
-                            if (!filename.equals(asset.optString("name")) || !url.equals(asset.optString("browser_download_url")) ||
+                            if (!filename.equals(asset.optString("name")) || !matchesAsset(url,tag,filename) ||
                                 !digest.matches("sha256:[a-f0-9]{64}") || size <= 0 || size > MAX_APK) continue;
                             newest = candidate;
                             found = new JSONObject().put("tag",tag).put("url",url).put("size",size).put("digest",digest.substring(7));
@@ -83,6 +84,13 @@ final class AppUpdater {
         JSONObject result = new JSONObject().put("installed",version);
         if (number(candidate.optString("tag")) > current) result.put("available",candidate.getString("tag").substring(6));
         return result;
+    }
+
+    private static boolean matchesAsset(String url,String tag,String filename) {
+        String origin = "https://github.com";
+        String suffix = "/releases/download/"+tag+"/"+filename;
+        if (!url.startsWith(origin+"/") || !url.endsWith(suffix)) return false;
+        return RELEASE_PATH.matcher(url.substring(origin.length(),url.length()-suffix.length())).matches();
     }
 
     synchronized String install() throws Exception {

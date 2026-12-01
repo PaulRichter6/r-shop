@@ -2,7 +2,7 @@
 
 **A self-hosted game library and Archive downloader for Android handhelds.** Browse your server from a phone or handheld, save favorites, and download the files you choose. On a single screen, tap a tile for details. On compatible two-screen devices, the second screen previews the focused entry.
 
-[Download Alpha 1.13](https://github.com/PaulRichter6/r-shop/releases/tag/alpha-1.13) · [All releases](https://github.com/PaulRichter6/r-shop/releases) · [Report a bug](https://github.com/PaulRichter6/r-shop/issues/new)
+[Download Alpha 1.13](https://github.com/paulric6/r-shop/releases/tag/alpha-1.13) · [All releases](https://github.com/paulric6/r-shop/releases) · [Report a bug](https://github.com/paulric6/r-shop/issues/new)
 
 <p>
   <img src="docs/screenshots/android-home.png" alt="r Shop home screen" width="240">
@@ -31,7 +31,7 @@
 
 ## Install on Android
 
-1. Download an APK from [Releases](https://github.com/PaulRichter6/r-shop/releases) or build the current source. It requires Android 9 or newer.
+1. Download an APK from [Releases](https://github.com/paulric6/r-shop/releases) or build the current source. It requires Android 9 or newer.
 2. Open the APK and allow installation from the app you used to open it if Android asks.
 3. In r Shop, open **Settings → Downloads** and choose a writable folder. By default, Archive files go into its `archive` subfolder. Enable **Ask where to save each download** to choose a specific folder. Resuming uses the folder originally selected for that download.
 
