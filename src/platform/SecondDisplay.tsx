@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import type { PreviewState } from './android.ts'
 import { ShopMark } from '../components/Home.tsx'
 import { Artwork, Brand, GameMeta, JobProgress } from '../components/Ui.tsx'
+import { ProfileAvatar } from '../components/ProfileAvatar.tsx'
 
 export function SecondDisplay() {
   const [state,setState] = useState<PreviewState>(() => window.cartridgePreview ?? {})
@@ -19,7 +20,10 @@ export function SecondDisplay() {
     <header className="top">
       <div className="shell top-wrap preview-top">
         <Brand/>
-        <span className="display-label">Second screen</span>
+        <div className="row-actions">
+          {state.avatar && <ProfileAvatar value={state.avatar}/>}
+          <span className="display-label">Second screen</span>
+        </div>
       </div>
     </header>
     {job ? <section className="shell second-idle">

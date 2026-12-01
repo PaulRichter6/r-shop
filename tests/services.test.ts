@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { InternetArchiveService } from '../src/services/internet-archive.ts'
-import { activeCollections, activeSearchTags, createAddon, installAddon, parseAddon, toggleAddon } from '../src/services/addons.ts'
+import { activeCollections, activeLists, activeSearchTags, createAddon, installAddon, parseAddon, replaceAddon, toggleAddon } from '../src/services/addons.ts'
 import { systems } from '../src/types.ts'
 import { TorboxService, TorboxTransportError, selectTorrentFile } from '../src/services/torbox.ts'
 import { SteamGridArtwork } from '../src/services/steamgriddb.ts'
@@ -9,6 +9,26 @@ import { matchesExtension, parseSearchTag } from '../src/services/search-tags.ts
 
 const target = {path:'Games/Sample (USA) (En,Fr).gba', region:'USA', languages:['En','Fr'], size:24}
 const torrentUrl = 'https://archive.org/download/sample/sample_archive.torrent'
+
+test('Public Archive client scopes discovery and gates pasted links, files and torrents by source or declared license', async () => {
+  const service = new InternetArchiveService(async input => {
+    const url = new URL(String(input))
+    if (url.pathname === '/advancedsearch.php') {
+      assert.match(url.searchParams.get('q') ?? '',/collection:gutenberg OR collection:librivoxaudio/)
+      return Response.json({response:{numFound:1,docs:[{identifier:'approved'}]}})
+    }
+    const id = url.pathname.split('/').at(-1)
+    return Response.json({metadata:{title:'Fixture',...(id === 'approved' ? {collection:['gutenberg']} :
+      id === 'licensed' ? {licenseurl:'https://creativecommons.org/publicdomain/zero/1.0/'} : {})},
+      files:[{name:'Neutral.gba'},{name:'fixture_archive.torrent'}]})
+  },true)
+  assert.equal((await service.searchItems('fixture',1,true)).items[0].identifier,'approved')
+  assert.deepEqual(await service.listItemFiles('unknown'),[])
+  await assert.rejects(service.searchItems('https://archive.org/details/unknown',1,true),/approved Archive sources/)
+  assert.deepEqual(await service.getGames('unknown'),[])
+  assert.equal((await service.getGames('licensed'))[0].archive?.source?.kind,'torrent')
+  assert.deepEqual((await service.search({query:'Fixture',general:true})).games,[])
+})
 
 test('Extension tags retain an independent name and match only final suffixes', () => {
   const tag = parseSearchTag({name:' My downloads ',extensions:['nsp','.XCI','NSP']})
@@ -33,6 +53,66 @@ test('Archive checks file listings for extension tags, including pasted item lin
   })
   assert.deepEqual((await archive.searchItems('sample',1,true,undefined,['pdf'])).items.map(item => item.identifier),['sample'])
   assert.equal((await archive.searchItems('https://archive.org/details/other',1,false,undefined,['pdf'])).items.length,0)
+})
+
+test('Archive shows the public index before slower imported filename hits and reuses both responses', async () => {
+  let release:() => void = () => {}
+  const pending = new Promise<void>(resolve => {release=resolve})
+  const requests:string[] = []
+  const service = new InternetArchiveService(async input => {
+    const url = new URL(String(input))
+    requests.push(url.pathname)
+    if (url.pathname === '/advancedsearch.php') {
+      assert.match(url.searchParams.get('q') ?? '',/collection:gutenberg OR collection:librivoxaudio/)
+      assert.match(url.searchParams.get('q') ?? '',/title:tour\*/)
+      return Response.json({response:{numFound:1,docs:[{identifier:'book',title:'Kart Tour'}]}})
+    }
+    await pending
+    return Response.json({metadata:{title:'Homebrew compilation',licenseurl:'https://creativecommons.org/publicdomain/zero/1.0/'},
+      files:[{name:'Cart/Kart Tour 7 (Europe).gba'}]})
+  },true)
+  let readIndex:() => void = () => {}
+  const indexVisible = new Promise<void>(resolve => {readIndex=resolve})
+  const progress:string[][] = []
+  const sources = [{identifier:'compilation'}]
+  const search = service.searchItems('kart tour',1,true,undefined,[],sources,{},result => {
+    progress.push(result.items.map(item => item.identifier))
+    if (result.items.length) readIndex()
+  })
+  await indexVisible
+  assert.deepEqual(progress,[['book']])
+  release()
+  const result = await search
+  assert.equal(result.imported?.[0].matchedPath,'Cart/Kart Tour 7 (Europe).gba')
+  assert.deepEqual(await service.searchItems('kart tour',1,true,undefined,[],sources),result)
+  assert.deepEqual(requests,['/advancedsearch.php','/metadata/compilation'])
+})
+
+test('Scoped lists preserve manual game order, filter versions and never expose blocked archive items', async () => {
+  const service = new InternetArchiveService(async input => {
+    const id = new URL(String(input)).pathname.split('/').at(-1)
+    return Response.json({
+      metadata:{title:id,...(id === 'blocked' ? {} : {licenseurl:'https://creativecommons.org/licenses/by/4.0/'})},
+      files:[{name:id+'.gba'},{name:id+'.nes'}],
+    })
+  },true)
+  const collections = [{identifier:'zulu'},{identifier:'alpha'},{identifier:'blocked'}]
+  const listing = await service.searchItems('',1,true,undefined,['gba'],collections,{onlyItems:true,sort:'title'})
+  assert.deepEqual(listing.items.map(item => item.identifier),['alpha','zulu'])
+  assert.equal(listing.unavailable,1)
+  const result = await service.search({query:'',collections,sort:'listed',extensions:['gba']})
+  assert.deepEqual(result.games.map(game => game.archive?.versions[0].path),['zulu.gba','alpha.gba'])
+})
+
+test('Built-in quick lists stay scoped and use a stable explicit Archive sort', async () => {
+  const service = new InternetArchiveService(async input => {
+    const url = new URL(String(input))
+    assert.equal(url.searchParams.get('q'),'collection:librivoxaudio')
+    assert.deepEqual(url.searchParams.getAll('sort[]'),['publicdate desc','identifier asc'])
+    return Response.json({response:{numFound:1,docs:[{identifier:'book',title:'Audiobook'}]}})
+  },true)
+  const result = await service.searchItems('',1,true,undefined,[],[],{source:'librivoxaudio',sort:'recent'})
+  assert.equal(result.items[0].title,'Audiobook')
 })
 
 test('Game pages combine Archive listings and expose a next page only when another game exists', async () => {
@@ -251,6 +331,24 @@ test('Installing or reimporting a tag-only add-on activates its tags', () => {
   assert.throws(() => createAddon('Duplicates','',undefined,'NES\nnes'))
 })
 
+test('Add-on quick lists validate their sources, preserve order and only appear after activation', () => {
+  const pack = parseAddon(JSON.stringify({schemaVersion:1,id:'my-lists',name:'My lists',
+    collections:[{identifier:'first'},{identifier:'second'}],
+    tags:[{name:'Advance',system:'GBA',extensions:['.gba']}],
+    lists:[{id:'picks',name:'Picks',mode:'games',items:['second','first'],system:'GBA'},
+      {id:'books',name:'Books',mode:'files',sort:'popular',source:'gutenberg'}]}))
+  assert.deepEqual(parseAddon(JSON.stringify(pack)),pack)
+  const installed = installAddon({archiveEnabled:true,installed:[]},pack)
+  assert.deepEqual(activeLists(installed),[])
+  const enabled = toggleAddon(installed,pack.id)
+  assert.deepEqual(activeLists(enabled)[0].collections.map(item => item.identifier),['second','first'])
+  assert.equal(activeLists(enabled)[1].source,'gutenberg')
+  assert.equal(replaceAddon(enabled,pack).installed[0].enabled,true)
+  assert.equal(replaceAddon(enabled,{...pack,collections:[...pack.collections,{identifier:'new'}]}).installed[0].enabled,false)
+  const broken = {...pack,lists:[{id:'bad',name:'Bad',mode:'games',items:['not-declared']}]}
+  assert.throws(() => parseAddon(JSON.stringify(broken)),/declared in this package/)
+})
+
 test('Archive finds Switch-format files only under the matching system filter', async () => {
   const archive = new InternetArchiveService(async () => Response.json({
     metadata:{title:'Homebrew sample'},files:[{name:'Fixture.nro'},{name:'Fixture.gba'}],
@@ -258,6 +356,18 @@ test('Archive finds Switch-format files only under the matching system filter', 
   const [game] = await archive.getGames('sample','Switch')
   assert.equal(game.system,'Switch')
   assert.equal(game.archive?.versions[0].path,'Fixture.nro')
+})
+
+test('Archive turns Game Boy and Master System files into game cards without a platform hint', async () => {
+  const service = new InternetArchiveService(async () => Response.json({
+    metadata:{title:'Homebrew shelf',licenseurl:'https://creativecommons.org/licenses/by/4.0/'},
+    files:[{name:'Handheld Garden.gb'},{name:'Handheld Garden Color.gbc'},{name:'Moggy Master.sms'}],
+  }),true)
+  const collections = [{identifier:'homebrew-shelf'}]
+  const games = await service.search({query:'',collections,sort:'title'})
+  assert.deepEqual(games.games.map(game=>game.system),['Game Boy','GBC','Master System'])
+  const result = await service.search({query:'moggy',collections,system:'Master System'})
+  assert.equal(result.games[0]?.archive?.versions[0].path,'Moggy Master.sms')
 })
 
 test('Archive uses a uniquely matched cover with an explicit file-level CC0 declaration', async () => {

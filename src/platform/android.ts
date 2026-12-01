@@ -1,14 +1,17 @@
 import { InternetArchiveService } from '../services/internet-archive.ts'
 import { LibretroArtwork } from '../services/libretro.ts'
 import { SteamGridArtwork } from '../services/steamgriddb.ts'
+import { normalize } from '../services/names.ts'
+import type { LibraryArtworkProvider } from '../types.ts'
 import { TorboxService, TorboxTransportError, selectTorrentFile } from '../services/torbox.ts'
-import { defaults, folders, romExtensions, type DesktopApi, type DownloadJob, type Game, type Settings, type System } from '../types.ts'
+import { defaults, folders, romExtensions, type AvatarProfile, type DesktopApi, type DownloadJob, type Game, type LibraryArtworkResult, type LibraryCatalog, type LibraryEntry, type Settings, type System } from '../types.ts'
 
 declare global {
   interface Window {
     CartridgeNative?: {
       call(id: string, operation: string, data: string): void
       preview(data: string): void
+      cancelArchive?(id:string):void
     }
     cartridgeNativeReply?: (id:string, error:string | null, output:unknown) => void
     cartridgePreview?: PreviewState
@@ -19,9 +22,11 @@ export interface PreviewState {
   game?: Pick<Game,'title'|'system'|'genre'|'description'|'artwork'|'openArchiveCover'|'year'>
   job?: DownloadJob
   theme?: Settings['theme']
+  avatar?:AvatarProfile
 }
 type Listener = (job: DownloadJob) => void
-type DownloadSource = {identifier:string; path:string; system?:System; extract?:boolean; destination?:string}
+type DownloadSource = {identifier:string; path:string; system?:System; extract?:boolean; destination?:string;
+  library?:{address:string;entry:LibraryEntry}}
 const queueKey = 'r-shop-download-queue-v1'
 
 export const isAndroid = () => Boolean(window.CartridgeNative)
@@ -56,7 +61,11 @@ export function installAndroidApi() {
         pending.delete(id)
         signal?.removeEventListener('abort',abort)
       }
-      const abort = () => {finish();reject(signal?.reason)}
+      const abort = () => {
+        finish()
+        if (operation === 'archive') bridge?.cancelArchive?.(id)
+        reject(signal?.reason)
+      }
       const fail = (error:Error) => {finish();reject(error)}
       pending.set(id, {resolve:data => {finish();resolve(data as T)},reject:fail})
       signal?.addEventListener('abort',abort,{once:true})
@@ -90,7 +99,7 @@ export function installAndroidApi() {
     const {status,text} = await call<{status:number;text:string}>('archive',{url:String(url)},init?.signal ?? undefined)
     init?.signal?.throwIfAborted()
     return new Response(text,{status})
-  })
+  },true)
   const client = new TorboxService('android',transport,
     (url,signal) => nativeTorbox('torrents/createtorrent',{archiveUrl:url.href},signal))
   const artwork = new LibretroArtwork()
@@ -105,8 +114,34 @@ export function installAndroidApi() {
     if (!result.success || !Array.isArray(result.data)) throw new Error('SteamGridDB is unavailable.')
     return result.data
   })
-  const cover = async (game:Game) => await artwork.cover(game) ??
-    (!game.openArchiveCover && game.archive && game.system && await artworkKeySaved() ? steam.cover(game.title) : undefined)
+  let screenReady:Promise<boolean> | undefined
+  const screenArtworkSaved = () => screenReady ??= call<boolean>('artwork-screen-saved').catch(error => {
+    screenReady=undefined
+    throw error
+  })
+  const screenSystems:Record<System,number> = {NES:3,SNES:4,N64:14,GameCube:13,Wii:16,GBA:12,DS:15,'3DS':17,Switch:225,
+    'Game Boy':9,GBC:10,'Master System':2}
+  type ScreenArt = {artwork?:string;screenshot?:string}
+  const screenResults = new Map<string,Promise<ScreenArt>>()
+  function screen(game:Game):Promise<ScreenArt> {
+    if (!game.system || !game.archive) return Promise.resolve({})
+    const system = screenSystems[game.system]
+    const title = game.title.trim().slice(0,120)
+    const id = system+':'+normalize(title)
+    const saved = screenResults.get(id)
+    if (saved) return saved
+    const result = screenArtworkSaved().then(active => active ? call<ScreenArt>('artwork-screen',{system,title}) : {})
+      .catch(()=>{ screenResults.delete(id); return {} })
+    if (screenResults.size>=250) screenResults.delete(screenResults.keys().next().value!)
+    screenResults.set(id,result)
+    return result
+  }
+  const cover = async (game:Game,provider:LibraryArtworkProvider='steamgriddb') => {
+    if (game.openArchiveCover || !game.archive || !game.system) return undefined
+    const selected = provider === 'screenscraper' ? (await screen(game)).artwork :
+      await artworkKeySaved().catch(()=>false) ? await steam.cover(game.title) : undefined
+    return selected ?? artwork.cover(game)
+  }
   const listeners = new Set<Listener>()
   const jobs = new Map<string, DownloadJob>()
   const sources = new Map<string, DownloadSource>()
@@ -128,6 +163,29 @@ export function installAndroidApi() {
   const update = (job:DownloadJob, changes:Partial<DownloadJob>) => {
     Object.assign(job,changes)
     for (const listen of listeners) listen({...job})
+  }
+  for (const [id] of sources) {
+    const recover = async () => {
+      try {
+        const state = await call<{status?:string}>('transfer-status',{id})
+        const job = jobs.get(id)
+        if (!job || cancellations.has(id)) return
+        if (state.status==='downloading') {
+          transfers.add(id)
+          update(job,{status:'downloading',message:undefined})
+          setTimeout(()=>void recover(),1500)
+        } else {
+          transfers.delete(id)
+          if (state.status==='complete') {
+            update(job,{status:'complete',progress:1,message:undefined})
+            sources.delete(id);persistQueue()
+            void call('transfer-ack',{id}).catch(()=>{})
+            window.dispatchEvent(new Event('cartridge-device'))
+          } else update(job,{status:'failed',message:'Interrupted. Resume to continue.'})
+        }
+      } catch {}
+    }
+    void recover()
   }
   window.addEventListener('cartridge-transfer', event => {
     const {id,status,progress,speed} = (event as CustomEvent<DownloadJob>).detail
@@ -163,7 +221,7 @@ export function installAndroidApi() {
       signal.throwIfAborted()
       update(job,{status:'downloading',progress:undefined,speed:undefined,message:undefined})
       transfers.add(id)
-      await call('transfer',{ticket:url.pathname.slice(1),id,folder:folders[system],name:version.path,size:file.size ?? version.size,
+      await call('transfer',{ticket:url.pathname.slice(1),id,folder:folders[system],system,name:version.path,size:file.size ?? version.size,
         extract:shouldExtract,extensions:romExtensions[system],destination})
     })
   }
@@ -184,6 +242,7 @@ export function installAndroidApi() {
         signal.throwIfAborted()
         await transfer(id,signal,job)
         update(job,{status:'complete',progress:1,speed:undefined})
+        window.dispatchEvent(new Event('cartridge-device'))
       } catch (error) {
         update(job,{status:signal.aborted ? 'cancelled' : 'failed',progress:undefined,speed:undefined,
           message:signal.aborted ? undefined : error instanceof Error ? error.message : 'Download failed.'})
@@ -192,6 +251,7 @@ export function installAndroidApi() {
         cancellations.delete(id)
         if (job.status === 'complete' || job.status === 'cancelled') sources.delete(id)
         persistQueue()
+        void call('transfer-ack',{id}).catch(()=>{})
       }
     })
     return id
@@ -211,32 +271,97 @@ export function installAndroidApi() {
         await call('transfer-archive',{id,identifier,path,size:file.size,destination})
       })
   }
+  const libraryAddress = () => call<string>('library-address')
+  async function enqueueLibrary(entry:LibraryEntry, existing?:{id:string;source:DownloadSource}, shared?:{destination?:string}) {
+    const address = await libraryAddress()
+    if (!address || (existing && existing.source.library?.address !== address))
+      throw new Error('Reconnect the original library server to resume this download.')
+    const settings = await getSettings()
+    const destination = shared ? shared.destination : existing ? existing.source.destination :
+      settings.askDownloadFolder ? await call<string | null>('pick-download') : undefined
+    if (destination === null) return
+    if (!destination && !settings.directory) throw new Error('Choose a download folder in Settings.')
+    return schedule(entry.title,{identifier:entry.id,path:entry.name,destination,library:{address,entry}},existing?.id,async (id,signal,job) => {
+      signal.throwIfAborted()
+      update(job,{status:'downloading'})
+      transfers.add(id)
+      await call('transfer-library',{id,address,entry:entry.id,name:entry.name,size:entry.size,system:entry.system,
+        backup:entry.backup===true,destination})
+    })
+  }
   const api: DesktopApi = {
-    archiveItems:(query,page,enabled,signal,extensions) => archive.searchItems(query,page,enabled,signal,extensions),
+    libraryAddress,
+    connectLibrary:(address,token) => call<string>('library-connect',{address,token}),
+    libraryCatalog:async (query,system,page,extensions,signal,kind,missing) => {
+      const {regionOrder} = await getSettings()
+      const result = await call<LibraryCatalog>('library-catalog',{query:query.slice(0,160),system,page,extensions:extensions.join(','),
+        kind,missing,regions:regionOrder.join(',')},signal)
+      if (!Array.isArray(result.items) || !Array.isArray(result.systems) || !Number.isSafeInteger(result.total) || result.total < 0)
+        throw new Error('Invalid library catalog.')
+      return {...result,items:result.items.filter(entry => entry && /^[a-f0-9]{32}$/.test(entry.id) && typeof entry.title === 'string' &&
+        typeof entry.name === 'string' && typeof entry.system === 'string' && Number.isSafeInteger(entry.size) && entry.size >= 0),
+        systems:result.systems.filter(system => typeof system === 'string')}
+    },
+    libraryArtwork:(id,query,variant,provider) => call<LibraryArtworkResult>('library-artwork',{id,query,variant,provider}),
+    saveLibraryArtwork:async (id,query,variant,url) => {await call('library-artwork',{id,query,variant,url})},
+    flagLibraryArtwork:async (id,variant,review) => {await call('library-artwork',{id,query:'',variant,review})},
+    librarySettings:(address,body) => call('library-settings',{address,body}),
+    libraryProfile:(address,body) => call('library-profile',{address,body}),
+    libraryDiagnostics:(address,token) => call('library-diagnostics',{address,token}),
+    librarySave:(id,body) => call('library-save',{id,body}),
+    deviceLibrary:()=>call('device-library'),
+    openDeviceGame:async id=>{await call('device-open',{id})},
+    enableNotifications:()=>call('download-notifications'),
+    enqueueLibrary,
+    enqueueLibraryBatch:async entries=>{
+      const settings = await getSettings()
+      const destination = settings.askDownloadFolder ? await call<string|null>('pick-download') : undefined
+      if (destination===null) return []
+      const ids:string[]=[]
+      for (const entry of entries) {
+        const id=await enqueueLibrary(entry,undefined,{destination})
+        if (id) ids.push(id)
+      }
+      return ids
+    },
+    archiveItems:(query,page,enabled,signal,extensions,collections,options,progress) =>
+      archive.searchItems(query,page,enabled,signal,extensions,collections,options,progress),
     archiveFiles:(identifier,signal) => archive.listItemFiles(identifier,signal),
     enqueueArchive,
     resume:async id => {
       const source = sources.get(id)
       if (!source || jobs.get(id)?.status !== 'failed' || cancellations.has(id)) return
-      if (source.system) await enqueue(source.identifier,source.system,source.path,{id,source})
+      if (source.library) await enqueueLibrary(source.library.entry,{id,source})
+      else if (source.system) await enqueue(source.identifier,source.system,source.path,{id,source})
       else await enqueueArchive(source.identifier,source.path,{id,source})
     },
-    search:(input,progress) => {
+    search:(input,progress,signal) => {
       currentSearch?.abort()
       currentSearch = new AbortController()
-      return archive.search(input,currentSearch.signal,progress)
+      return archive.search(input,signal ? AbortSignal.any([signal,currentSearch.signal]) : currentSearch.signal,progress)
     },
     cover,
     artworkKeySaved,
+    screenArtworkSaved,
+    saveScreenArtwork:async credentials => {
+      const saved = await call<boolean>('artwork-screen-save',{credentials})
+      screenReady=Promise.resolve(saved)
+      screenResults.clear()
+      return saved
+    },
+    checkUpdates:force=>call('updates-check',{force}),
+    installUpdate:()=>call('updates-install'),
     saveArtworkKey:async key => {
       const saved = await call<boolean>('artwork-key-save',{key})
       artworkKey = Promise.resolve(saved)
       steam.clear()
       return saved
     },
-    detail:async game => {
-      const [detail,image] = await Promise.all([artwork.enrich(game),cover(game)])
-      return image ? {...detail,artwork:image} : detail
+    detail:async (game,provider) => {
+      const [detail,image,scanned] = await Promise.all([artwork.enrich(game),cover(game,provider),
+        provider==='screenscraper' ? screen(game) : undefined])
+      return {...detail,artwork:image ?? detail.artwork,
+        screenshots:scanned?.screenshot ? [scanned.screenshot,...(detail.screenshots ?? [])] : detail.screenshots}
     },
     getSettings,
     saveSettings:async (settings,key) => ({...defaults,...await call<Partial<Settings>>('save',{settings,key})}),

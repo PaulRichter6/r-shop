@@ -1,0 +1,19 @@
+services:
+  library:
+    build: .
+    restart: unless-stopped
+    environment:
+      LIBRARY_TOKEN: ${LIBRARY_TOKEN:?Set a library access token}
+      LIBRARY_ADMIN_TOKEN: ${LIBRARY_ADMIN_TOKEN:-}
+      STEAMGRIDDB_API_KEY: ${STEAMGRIDDB_API_KEY:-}
+      LIBRARY_AUTO_ARTWORK: ${LIBRARY_AUTO_ARTWORK:-true}
+    ports:
+      - "127.0.0.1:8787:8787"
+    volumes:
+      - type: bind
+        source: ${LIBRARY_PATH:?Set the path to your library}
+        target: /library
+        read_only: true
+      - artwork:/state
+volumes:
+  artwork:

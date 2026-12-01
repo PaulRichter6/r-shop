@@ -98,6 +98,19 @@ public final class MainActivity extends Activity implements DisplayManager.Displ
             .addPathHandler("/assets/", new WebViewAssetLoader.AssetsPathHandler(context)).build();
         web.setWebViewClient(new WebViewClient() {
             @Override public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
+                Uri url = request.getUrl();
+                if ("https".equals(url.getScheme()) && "appassets.androidplatform.net".equals(url.getHost()) &&
+                    url.getPath()!=null && url.getPath().startsWith("/screen-art/")) {
+                    WebResourceResponse image=bridge.screenMedia(url);
+                    return image!=null ? image : new WebResourceResponse("text/plain","utf-8",404,"Not found",
+                        java.util.Collections.emptyMap(),new java.io.ByteArrayInputStream(new byte[0]));
+                }
+                if ("https".equals(url.getScheme()) && "appassets.androidplatform.net".equals(url.getHost()) &&
+                    url.getPath() != null && url.getPath().matches("/library-cover/[a-f0-9]{32}"))
+                    return bridge.libraryCover(url.getLastPathSegment(),"1".equals(url.getQueryParameter("wide")));
+                if ("https".equals(url.getScheme()) && "appassets.androidplatform.net".equals(url.getHost()) &&
+                    url.getPath() != null && url.getPath().matches("/library-artwork-preview/ss:[1-9][0-9]{0,7}:[1-9][0-9]{0,9}:[A-Za-z0-9_()-]{1,60}"))
+                    return bridge.libraryArtworkPreview(url.getLastPathSegment());
                 return loader.shouldInterceptRequest(request.getUrl());
             }
             @Override public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
@@ -133,6 +146,20 @@ public final class MainActivity extends Activity implements DisplayManager.Displ
         });
     }
     void transferEvent(String data) { ui.post(() -> fire(primary, "cartridge-transfer", data)); }
+
+    boolean enableNotifications() {
+        if (getSystemService(android.app.NotificationManager.class).areNotificationsEnabled()) return true;
+        ui.post(()-> {
+            if (android.os.Build.VERSION.SDK_INT >= 33 &&
+                checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS},45);
+            } else {
+                startActivity(new Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                    .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE,getPackageName()));
+            }
+        });
+        return false;
+    }
     void updatePreview(String data) {
         ui.post(() -> {
             previewData = data;

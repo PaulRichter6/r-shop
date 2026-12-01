@@ -18,6 +18,7 @@ import javax.crypto.KeyGenerator;
 import javax.crypto.SecretKey;
 import javax.crypto.spec.GCMParameterSpec;
 import java.io.ByteArrayOutputStream;
+import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -33,6 +34,8 @@ import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.Consumer;
 import javax.net.ssl.HttpsURLConnection;
 import javax.net.ssl.SSLException;
 
@@ -44,28 +47,44 @@ public final class NativeBridge {
     private final SharedPreferences prefs;
     private final ExecutorService io = Executors.newFixedThreadPool(4);
     private final ExecutorService archiveIo = Executors.newFixedThreadPool(4);
+    private final Map<String, ArchiveRequest> archiveRequests = new ConcurrentHashMap<>();
     private final Map<String, String> links = new ConcurrentHashMap<>();
-    private final Storage storage;
+    private final DeviceLibrary device;
+    private final AppUpdater updater;
+    private final ScreenScraper screenScraper = new ScreenScraper();
+    private final Consumer<String> transferListener;
     private String pickRequest;
     private boolean pickDownload;
     private String addonRequest;
     private Uri pendingTree;
     private String pendingName;
 
+    private static final class ArchiveRequest {
+        final AtomicBoolean cancelled = new AtomicBoolean();
+        volatile HttpsURLConnection connection;
+    }
+
     NativeBridge(MainActivity activity) {
         this.activity = activity;
         prefs = activity.getSharedPreferences("settings", Context.MODE_PRIVATE);
-        storage = new Storage(activity);
+        device = new DeviceLibrary(activity);
+        updater = new AppUpdater(activity);
+        transferListener = activity::transferEvent;
+        TransferService.listen(transferListener);
     }
 
     @JavascriptInterface public void call(String id, String operation, String data) {
         if (id.length() > 64 || data.length() > 24_000_000) return;
         if ("cancel".equals(operation)) {
-            io.execute(() -> storage.cancel(data));
+            TransferService.cancel(data);
             activity.reply(id, true, null);
             return;
         }
-        ("archive".equals(operation) || "artwork-steam".equals(operation) ? archiveIo : io).execute(() -> {
+        if ("archive".equals(operation)) {
+            requestArchive(id,data);
+            return;
+        }
+        (operation.startsWith("artwork-") ? archiveIo : io).execute(() -> {
             try {
                 JSONObject input = new JSONObject(data);
                 if ("pick".equals(operation) || "pick-download".equals(operation)) {
@@ -80,13 +99,31 @@ public final class NativeBridge {
                     case "get" -> profile();
                     case "save" -> save(input);
                     case "test" -> torboxTest(input);
-                    case "archive" -> archiveJson(input.getString("url"));
                     case "artwork-key-saved" -> !key("artwork-steam-secret").isEmpty();
                     case "artwork-key-save" -> saveArtworkKey(input.getString("key"));
                     case "artwork-steam" -> steamArtwork(input.getString("path"), key("artwork-steam-secret"));
+                    case "artwork-screen-saved" -> !key("artwork-screen-secret").isEmpty();
+                    case "artwork-screen-save" -> saveScreenScraper(input.optJSONObject("credentials"));
+                    case "artwork-screen" -> screenArtwork(input);
+                    case "updates-check" -> updater.check(input.optBoolean("force"));
+                    case "updates-install" -> updater.install();
                     case "torbox" -> torbox(input);
                     case "transfer" -> transfer(input);
                     case "transfer-archive" -> transferArchive(input);
+                    case "library-address" -> prefs.getString("library-address","");
+                    case "library-connect" -> connectLibrary(input);
+                    case "library-catalog" -> libraryCatalog(input);
+                    case "library-artwork" -> libraryArtwork(input);
+                    case "library-settings" -> librarySettings(input);
+                    case "library-profile" -> libraryProfile(input);
+                    case "transfer-library" -> transferLibrary(input);
+                    case "transfer-status" -> TransferService.status(activity,input.getString("id"));
+                    case "transfer-ack" -> {TransferService.acknowledge(activity,input.getString("id"));yield true;}
+                    case "device-library" -> device.list(prefs.getString("tree",""));
+                    case "device-open" -> {device.open(input.getString("id"));yield true;}
+                    case "library-diagnostics" -> diagnostics(input);
+                    case "library-save" -> librarySave(input);
+                    case "download-notifications" -> activity.enableNotifications();
                     default -> throw new IllegalArgumentException("Unknown Android operation.");
                 };
                 activity.reply(id, output, null);
@@ -95,6 +132,28 @@ public final class NativeBridge {
                     ? readableError(error) : "Android could not complete the operation.");
             }
         });
+    }
+
+    private void requestArchive(String id, String data) {
+        ArchiveRequest request = new ArchiveRequest();
+        if (archiveRequests.putIfAbsent(id,request) != null) return;
+        archiveIo.execute(() -> {
+            try {
+                if (request.cancelled.get()) return;
+                JSONObject output = archiveJson(new JSONObject(data).getString("url"),request);
+                if (!request.cancelled.get()) activity.reply(id,output,null);
+            } catch (Exception error) {
+                if (!request.cancelled.get()) activity.reply(id,null,readableError(error));
+            } finally { archiveRequests.remove(id,request); }
+        });
+    }
+
+    @JavascriptInterface public void cancelArchive(String id) {
+        ArchiveRequest request = archiveRequests.get(id);
+        if (request == null) return;
+        request.cancelled.set(true);
+        HttpsURLConnection connection = request.connection;
+        if (connection != null && !io.isShutdown()) io.execute(connection::disconnect);
     }
 
     private String readableError(Exception error) {
@@ -110,7 +169,13 @@ public final class NativeBridge {
     }
 
     boolean dualEnabled() { return prefs.getBoolean("dual", true); }
-    void close() { storage.close(); io.shutdownNow(); archiveIo.shutdownNow(); }
+    void close() {
+        TransferService.unlisten(transferListener);
+        archiveRequests.keySet().forEach(this::cancelArchive);
+        archiveIo.shutdownNow();
+        archiveRequests.clear();
+        io.shutdown();
+    }
 
     private JSONObject profile() throws Exception {
         JSONObject current = new JSONObject(prefs.getString("settings", "{}"));
@@ -124,10 +189,9 @@ public final class NativeBridge {
         SharedPreferences.Editor edit = prefs.edit();
         String directory = settings.optString("directory");
         String existing = new JSONObject(prefs.getString("settings","{}")).optString("directory");
-        if (!directory.equals(existing) || (pendingTree != null && directory.equals(pendingName))) {
-            if (pendingTree == null || !directory.equals(pendingName)) throw new IOException("Choose your download folder with the Android picker.");
-            edit.putString("tree", pendingTree.toString());
-        }
+        boolean picked = pendingTree != null && directory.equals(pendingName);
+        if (!directory.equals(existing) && !picked) throw new IOException("Choose your download folder with the Android picker.");
+        if (picked) edit.putString("tree", pendingTree.toString());
         if (input.has("key")) {
             String value = input.getString("key").trim();
             if (value.length() > 512) throw new IOException("The API key is too long.");
@@ -138,8 +202,10 @@ public final class NativeBridge {
         settings.remove("keySaved");
         if (!edit.putString("settings", settings.toString()).putBoolean("dual", settings.optBoolean("dualDisplay", true)).commit())
             throw new IOException("Android could not save settings.");
-        pendingTree = null;
-        pendingName = null;
+        if (picked) {
+            pendingTree = null;
+            pendingName = null;
+        }
         activity.ui.post(activity::refreshDisplay);
         return profile();
     }
@@ -240,6 +306,36 @@ public final class NativeBridge {
         steamArtwork("search/autocomplete/Tetris", value);
         if (!edit.putString("artwork-steam-secret", encrypt(value)).commit()) throw new IOException("Could not save the SteamGridDB key.");
         return true;
+    }
+
+    private boolean saveScreenScraper(JSONObject input) throws Exception {
+        var editor=prefs.edit();
+        if (input==null) {
+            if (!editor.remove("artwork-screen-secret").commit()) throw new IOException("Could not remove ScreenScraper credentials.");
+            return false;
+        }
+        JSONObject auth=ScreenScraper.credentials(input);
+        screenScraper.validate(auth);
+        if (!editor.putString("artwork-screen-secret",encrypt(auth.toString())).commit())
+            throw new IOException("Could not save ScreenScraper credentials.");
+        return true;
+    }
+
+    private JSONObject screenArtwork(JSONObject input) throws Exception {
+        String secret=key("artwork-screen-secret");
+        return secret.isEmpty() ? new JSONObject() :
+            screenScraper.lookup(new JSONObject(secret),input.getInt("system"),input.getString("title"));
+    }
+
+    android.webkit.WebResourceResponse screenMedia(Uri request) {
+        var parts=request.getPathSegments();
+        if (parts.size()!=4 || !parts.get(1).matches("[1-9][0-9]{0,2}") ||
+            !parts.get(2).matches("[1-9][0-9]{0,9}") ||
+            !parts.get(3).matches("(?:box-2d|box-3d|ss|sstitle)(?:\\([a-z0-9_-]{1,20}\\))?")) return null;
+        try {
+            String secret=key("artwork-screen-secret");
+            return secret.isEmpty() ? null : screenScraper.image(new JSONObject(secret),parts.get(1),parts.get(2),parts.get(3));
+        } catch (Exception ignored) {return null;}
     }
 
     private JSONObject steamArtwork(String path, String apiKey) throws Exception {
@@ -361,23 +457,25 @@ public final class NativeBridge {
         return new IOException("The connection to " + service + " ended before the response was complete.");
     }
 
-    private JSONObject archiveJson(String input) throws Exception {
+    private JSONObject archiveJson(String input, ArchiveRequest request) throws Exception {
         URL url = new URL(input);
         boolean search = "/advancedsearch.php".equals(url.getPath()) && url.getQuery() != null && url.getQuery().length() < 4096;
         boolean detail = url.getPath().matches("/metadata/[A-Za-z0-9._-]{1,200}") && url.getQuery() == null;
         if (!"https".equals(url.getProtocol()) || !"archive.org".equals(url.getHost()) || url.getUserInfo() != null ||
             (url.getPort() != -1 && url.getPort() != 443) || (!search && !detail)) throw new IOException("Invalid Internet Archive request.");
         HttpsURLConnection connection = connect(url);
+        request.connection = connection;
         connection.setConnectTimeout(15_000);
         connection.setReadTimeout(16_000);
         try {
+            if (request.cancelled.get()) throw new IOException("Archive request cancelled.");
             int status = connection.getResponseCode();
             if (status != 200) return new JSONObject().put("status", status).put("text", "{}");
             try (InputStream in = connection.getInputStream()) {
                 String text = new String(readLimited(in, MAX_MANIFEST), StandardCharsets.UTF_8);
                 return new JSONObject().put("status", status).put("text", detail ? compactArchiveListing(text) : text);
             }
-        } finally { connection.disconnect(); }
+        } finally { request.connection = null; connection.disconnect(); }
     }
 
     private static String compactArchiveListing(String text) throws Exception {
@@ -430,8 +528,7 @@ public final class NativeBridge {
         String url = links.remove(ticket);
         if (url == null) throw new IOException("The TorBox transfer ticket expired.");
         boolean custom = input.has("destination");
-        storage.download(input, new URL(url), downloadTree(input), false, custom);
-        return new JSONObject();
+        return startTransfer(input,new URL(url),downloadTree(input),false,custom,null);
     }
 
     private JSONObject transferArchive(JSONObject input) throws Exception {
@@ -447,8 +544,7 @@ public final class NativeBridge {
         }
         JSONObject transfer = new JSONObject().put("id", input.getString("id")).put("name", path)
             .put("size", input.optLong("size", -1));
-        storage.download(transfer, new URL(url.build().toString()), downloadTree(input), true, input.has("destination"));
-        return new JSONObject();
+        return startTransfer(transfer,new URL(url.build().toString()),downloadTree(input),true,input.has("destination"),null);
     }
 
     private Uri downloadTree(JSONObject input) throws IOException {
@@ -462,6 +558,207 @@ public final class NativeBridge {
         return tree;
     }
 
+    private URL libraryEndpoint(String address, String path) throws Exception {
+        URL url = new URL(address);
+        if (!"https".equals(url.getProtocol()) || url.getHost().isEmpty() || url.getUserInfo() != null ||
+            url.getQuery() != null || url.getRef() != null || !url.getPath().matches("(?:/)?"))
+            throw new IOException("Enter the server's HTTPS address without a path.");
+        return new URL("https",url.getHost(),url.getPort(),path);
+    }
+
+    private synchronized String connectLibrary(JSONObject input) throws Exception {
+        String address = input.getString("address").trim();
+        if (address.isEmpty()) {
+            if (!prefs.edit().remove("library-address").remove("library-token").remove("library-profile-session").commit())
+                throw new IOException("Could not disconnect the library.");
+            return "";
+        }
+        String token = input.getString("token").trim();
+        if (!token.matches("[!-~]{24,256}")) throw new IOException("Enter the server access token.");
+        String endpoint = libraryEndpoint(address,"").toExternalForm();
+        readLibrary(libraryEndpoint(endpoint,"/v1/catalog?page=1"),token);
+        var editor = prefs.edit().putString("library-address",endpoint).putString("library-token",encrypt(token));
+        if (!endpoint.equals(prefs.getString("library-address",""))) editor.remove("library-profile-session");
+        if (!editor.commit())
+            throw new IOException("Could not save the library connection.");
+        return endpoint;
+    }
+
+    private JSONObject libraryCatalog(JSONObject input) throws Exception {
+        String address = prefs.getString("library-address","");
+        if (address.isEmpty()) throw new IOException("Connect a library server first.");
+        Uri params = new Uri.Builder().appendQueryParameter("q",input.optString("query"))
+            .appendQueryParameter("system",input.optString("system"))
+            .appendQueryParameter("kind",input.optString("kind"))
+            .appendQueryParameter("group","1")
+            .appendQueryParameter("regions",input.optString("regions"))
+            .appendQueryParameter("missing",input.optString("missing"))
+            .appendQueryParameter("page",String.valueOf(Math.max(1,input.optInt("page",1))))
+            .appendQueryParameter("extensions",input.optString("extensions")).build();
+        return readLibrary(libraryEndpoint(address,"/v1/catalog?" + params.getEncodedQuery()),key("library-token"));
+    }
+
+    private JSONObject readLibrary(URL url,String token) throws Exception {
+        HttpsURLConnection connection = connect(url);
+        connection.setConnectTimeout(8000);
+        connection.setReadTimeout(12000);
+        connection.setRequestProperty("Authorization","Bearer " + token);
+        try {
+            int status = connection.getResponseCode();
+            if (status == 401) throw new IOException("The library server rejected the access token.");
+            if (status != 200) throw new IOException("Library server returned status " + status + ".");
+            try (InputStream in = connection.getInputStream()) {
+                JSONObject result = new JSONObject(new String(readLimited(in,2 * 1024 * 1024),StandardCharsets.UTF_8));
+                if (result.optInt("version") != 1 || result.optJSONArray("items") == null || result.optJSONArray("systems") == null)
+                    throw new IOException("This address does not run a compatible library server.");
+                return result;
+            }
+        } finally {connection.disconnect();}
+    }
+
+    private JSONObject transferLibrary(JSONObject input) throws Exception {
+        String address = prefs.getString("library-address","");
+        String entry = input.getString("entry");
+        if (address.isEmpty() || !address.equals(input.getString("address")) || !entry.matches("[a-f0-9]{32}"))
+            throw new IOException("Reconnect the original library server to resume this download.");
+        String path = input.optBoolean("backup") ? "/v1/save-backups/" : "/v1/files/";
+        return startTransfer(input,libraryEndpoint(address,path + entry),downloadTree(input),false,input.has("destination"),key("library-token"));
+    }
+
+    private synchronized JSONObject librarySave(JSONObject input) throws Exception {
+        String address = prefs.getString("library-address","");
+        String id = input.getString("id");
+        if (address.isEmpty() || !id.matches("[a-f0-9]{32}")) throw new IOException("Connect your library and choose a save file.");
+        return libraryJson(libraryEndpoint(address,"/v1/saves/"+id),key("library-token"),input.optJSONObject("body"),"");
+    }
+
+    private JSONObject startTransfer(JSONObject input,URL url,Uri tree,boolean archive,boolean custom,String token) throws Exception {
+        Context context=activity.getApplicationContext();
+        return TransferService.run(activity,input.getString("id"),input.getString("name"),storage -> {
+            try {
+                JSONObject output = storage.download(input,url,tree,archive,custom,token);
+                DeviceLibrary.record(context,output,input);
+                return output;
+            } catch (SocketTimeoutException | UnknownHostException | java.net.ConnectException error) {
+                throw new IOException("Network unavailable. Resume when you are back online.");
+            }
+        });
+    }
+
+    private JSONObject diagnostics(JSONObject input) throws Exception {
+        String address = input.optString("address",prefs.getString("library-address","")).trim();
+        String origin = libraryEndpoint(address,"").toExternalForm();
+        String token = input.optString("token",origin.equals(prefs.getString("library-address","")) ? key("library-token") : "").trim();
+        if (!token.matches("[!-~]{24,256}")) throw new IOException("Enter the server access token.");
+        JSONObject data;
+        try {data = readLibrary(libraryEndpoint(origin,"/v1/catalog?kind=Game&page=1&group=1"),token);}
+        catch (SSLException error) {throw new IOException("Android could not verify the server HTTPS certificate.");}
+        catch (UnknownHostException error) {throw new IOException("Android could not resolve the server address.");}
+        catch (SocketTimeoutException error) {throw new IOException("The server did not respond. Check its address and network.");}
+        return new JSONObject().put("version",data.optString("companionVersion","1.08 or earlier"))
+            .put("games",data.optInt("total")).put("systems",data.optJSONArray("systems").length());
+    }
+
+    private JSONObject libraryArtwork(JSONObject input) throws Exception {
+        String id = input.getString("id");
+        String variant = input.getString("variant");
+        String query = input.getString("query");
+        if (!id.matches("[a-f0-9]{32}") || !variant.matches("portrait|wide") || query.length() > 120)
+            throw new IOException("Invalid artwork request.");
+        String address = prefs.getString("library-address","");
+        if (address.isEmpty()) throw new IOException("Connect a library server first.");
+        Uri.Builder parameters = new Uri.Builder().appendQueryParameter("q",query).appendQueryParameter("variant",variant);
+        String provider = input.optString("provider","");
+        if (provider.matches("steamgriddb|screenscraper")) parameters.appendQueryParameter("provider",provider);
+        Uri params = parameters.build();
+        JSONObject body = input.has("review") ? new JSONObject().put("review",input.getBoolean("review")) :
+            input.has("url") ? new JSONObject().put("url",input.getString("url")) : null;
+        return libraryJson(libraryEndpoint(address,"/v1/artwork/" + id + "?" + params.getEncodedQuery()),
+            key("library-token"),body,"");
+    }
+
+    private synchronized JSONObject librarySettings(JSONObject input) throws Exception {
+        String address = prefs.getString("library-address","");
+        if (address.isEmpty() || !address.equals(input.getString("address")))
+            throw new IOException("Connect the library server first.");
+        return libraryJson(libraryEndpoint(address,"/v1/settings"),key("library-token"),input.optJSONObject("body"),"");
+    }
+
+    private synchronized JSONObject libraryProfile(JSONObject input) throws Exception {
+        String address = prefs.getString("library-address","");
+        if (address.isEmpty() || !address.equals(input.getString("address")))
+            throw new IOException("Connect the library server first.");
+        JSONObject body = input.getJSONObject("body");
+        JSONObject result = libraryJson(libraryEndpoint(address,"/v1/profile"),key("library-token"),body,key("library-profile-session"));
+        String session = result.optString("session","");
+        result.remove("session");
+        if (session.matches("[a-f0-9]{64}")) {
+            if (!prefs.edit().putString("library-profile-session",encrypt(session)).commit())
+                throw new IOException("Could not save your profile session.");
+        } else if (result.isNull("profile")) {
+            prefs.edit().remove("library-profile-session").apply();
+        }
+        return result;
+    }
+
+    private JSONObject libraryJson(URL url,String token,JSONObject body,String session) throws Exception {
+        HttpsURLConnection connection = connect(url);
+        connection.setConnectTimeout(8000);
+        connection.setReadTimeout(40_000);
+        connection.setRequestProperty("Authorization","Bearer " + token);
+        if (session != null && !session.isEmpty()) connection.setRequestProperty("X-Profile-Session",session);
+        try {
+            if (body != null) {
+                connection.setRequestMethod("POST");
+                connection.setDoOutput(true);
+                connection.setRequestProperty("Content-Type","application/json");
+                try (OutputStream out = connection.getOutputStream()) {
+                    out.write(body.toString().getBytes(StandardCharsets.UTF_8));
+                }
+            }
+            int status = connection.getResponseCode();
+            try (InputStream in = status == 200 ? connection.getInputStream() : connection.getErrorStream()) {
+                if (in == null) throw new IOException(status == 404 ? "Update the library companion to use this feature." :
+                    "Library request returned status " + status + ".");
+                JSONObject data = new JSONObject(new String(readLimited(in,256 * 1024), StandardCharsets.UTF_8));
+                if (status != 200) throw new IOException(data.optString("error","Library request failed."));
+                return data;
+            }
+        } finally {connection.disconnect();}
+    }
+
+    android.webkit.WebResourceResponse libraryCover(String id,boolean wide) {
+        return libraryImage("/v1/covers/" + id + (wide ? "?wide=1" : ""));
+    }
+
+    android.webkit.WebResourceResponse libraryArtworkPreview(String reference) {
+        return libraryImage("/v1/artwork-preview?id=" + Uri.encode(reference));
+    }
+
+    private android.webkit.WebResourceResponse libraryImage(String path) {
+        String address = prefs.getString("library-address","");
+        if (!address.isEmpty()) {
+            try {
+                HttpsURLConnection connection = connect(libraryEndpoint(address,path));
+                connection.setConnectTimeout(5000);
+                connection.setReadTimeout(7000);
+                connection.setRequestProperty("Authorization","Bearer " + key("library-token"));
+                try {
+                    String mime = connection.getContentType();
+                    if (connection.getResponseCode() == 200 &&
+                        ("image/png".equals(mime) || "image/jpeg".equals(mime) || "image/webp".equals(mime))) {
+                        try (InputStream in = connection.getInputStream()) {
+                            return new android.webkit.WebResourceResponse(mime,null,
+                                new ByteArrayInputStream(readLimited(in,4 * 1024 * 1024)));
+                        }
+                    }
+                } finally {connection.disconnect();}
+            } catch (Exception ignored) {}
+        }
+        return new android.webkit.WebResourceResponse("image/png",null,404,"Not Found",java.util.Collections.emptyMap(),
+            new ByteArrayInputStream(new byte[0]));
+    }
+
     static HttpsURLConnection connect(URL address) throws IOException {
         HttpsURLConnection connection = (HttpsURLConnection)address.openConnection();
         connection.setInstanceFollowRedirects(false);
@@ -470,7 +767,7 @@ public final class NativeBridge {
         return connection;
     }
 
-    private static byte[] readLimited(InputStream source, int limit) throws IOException {
+    static byte[] readLimited(InputStream source, int limit) throws IOException {
         ByteArrayOutputStream output = new ByteArrayOutputStream();
         byte[] buffer = new byte[64 * 1024];
         int count;

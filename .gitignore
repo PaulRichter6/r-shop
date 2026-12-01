@@ -8,6 +8,7 @@ release/
 .env.*
 *.jks
 *.keystore
+.rshop-state/
 
 android/.gradle/
 android/local.properties

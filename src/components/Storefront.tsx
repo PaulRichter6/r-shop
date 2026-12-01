@@ -1,12 +1,14 @@
 import { useEffect, useRef, useState } from 'react'
-import type { Game } from '../types.ts'
+import type { Game, LibraryArtworkProvider } from '../types.ts'
 import { Artwork } from './Ui.tsx'
 import { LibretroArtwork } from '../services/libretro.ts'
 
 type OpenGame = (game:Game) => void
 const browserArtwork = new LibretroArtwork()
 
-export function GameCard({game, open, preview, artworkEnabled}: {game:Game; open:OpenGame; preview?:OpenGame; artworkEnabled:boolean}) {
+export function GameCard({game, open, preview, artworkEnabled, artworkProvider}: {
+  game:Game; open:OpenGame; preview?:OpenGame; artworkEnabled:boolean; artworkProvider?:LibraryArtworkProvider
+}) {
   const card = useRef<HTMLButtonElement>(null)
   const [cover,setCover] = useState<{id:string;url:string}>()
   const visibleGame = artworkEnabled && cover?.id === game.id ? {...game,artwork:cover.url} : game
@@ -17,7 +19,7 @@ export function GameCard({game, open, preview, artworkEnabled}: {game:Game; open
     const observer = new IntersectionObserver(entries => {
       if (!entries.some(entry => entry.isIntersecting)) return
       observer.disconnect()
-      const lookup = window.cartridge?.cover ? window.cartridge.cover(game) : browserArtwork.cover(game)
+      const lookup = window.cartridge?.cover ? window.cartridge.cover(game,artworkProvider) : browserArtwork.cover(game)
       void lookup.then(url => {
         if (!active || !url) return
         setCover({id:game.id,url})
@@ -26,7 +28,7 @@ export function GameCard({game, open, preview, artworkEnabled}: {game:Game; open
     },{rootMargin:'120px'})
     observer.observe(element)
     return () => {active = false;observer.disconnect()}
-  },[artworkEnabled,game,preview])
+  },[artworkEnabled,artworkProvider,game,preview])
   return <button ref={card} className="game-card" onFocus={() => preview?.(visibleGame)} onPointerEnter={() => preview?.(visibleGame)}
     onClick={() => open(visibleGame)}>
     <Artwork game={visibleGame}/>

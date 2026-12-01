@@ -3,8 +3,8 @@ import { useEffect, useRef } from 'react'
 import { motion, useReducedMotion } from 'framer-motion'
 import { panelEase } from './Ui.tsx'
 
-export function Overlay({children, close, label, drawer = false, wide = false}: {
-  children:ReactNode; close:()=>void; label:string; drawer?:boolean; wide?:boolean
+export function Overlay({children, close, label, drawer = false, wide = false, className = ''}: {
+  children:ReactNode; close:()=>void; label:string; drawer?:boolean; wide?:boolean; className?:string
 }) {
   const dialog = useRef<HTMLDialogElement>(null)
   const reduced = useReducedMotion()
@@ -20,8 +20,8 @@ export function Overlay({children, close, label, drawer = false, wide = false}: 
       trigger?.focus({preventScroll:true})
     }
   }, [])
-  const className = drawer ? 'overlay drawer-overlay' : wide ? 'overlay overlay-wide' : 'overlay'
-  return <dialog ref={dialog} className={className} aria-label={label}
+  const layout = drawer ? 'drawer-overlay' : wide ? 'overlay-wide' : ''
+  return <dialog ref={dialog} className={['overlay',layout,className].filter(Boolean).join(' ')} aria-label={label}
     onCancel={event => {event.preventDefault(); close()}} onClick={event => {if (event.target === event.currentTarget) close()}}>
     <motion.div className="panel"
       initial={reduced ? false : {opacity:0,x:drawer ? 24 : 0,y:drawer ? 0 : 8}}

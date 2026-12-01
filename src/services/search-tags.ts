@@ -1,7 +1,10 @@
+import { systems, type System } from '../types.ts'
+
 export interface SearchTag {
   name:string
   extensions?:string[]
   query?:string
+  system?:System
 }
 
 export function parseSearchTag(value:unknown):SearchTag {
@@ -16,7 +19,8 @@ export function parseSearchTag(value:unknown):SearchTag {
   if (tag.query !== undefined && (typeof tag.query !== 'string' || tag.query.trim().length > 120))
     throw new Error('A tag search term can contain up to 120 characters.')
   const query = tag.query?.trim()
-  return {name,...(extensions.length ? {extensions} : {}),...(query ? {query} : {})}
+  if (tag.system !== undefined && !systems.includes(tag.system)) throw new Error('Choose a supported system.')
+  return {name,...(extensions.length ? {extensions} : {}),...(query ? {query} : {}),...(tag.system ? {system:tag.system} : {})}
 }
 
 export function matchesExtension(path:string, extensions:readonly string[]) {

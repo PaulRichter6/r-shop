@@ -1,6 +1,8 @@
 package app.cartridgeclub.handheld;
 
 import android.content.ContentResolver;
+import android.content.Context;
+import java.util.function.Consumer;
 import android.database.Cursor;
 import android.net.Uri;
 import android.provider.DocumentsContract;
@@ -34,15 +36,17 @@ final class Storage {
     private static final String DIRECTORY = DocumentsContract.Document.MIME_TYPE_DIR;
     private static final long MAX_EXTRACTED = 32L * 1024 * 1024 * 1024;
     private static final Pattern RANGE = Pattern.compile("bytes (\\d+)-(\\d+)/(\\d+)");
-    private final MainActivity activity;
+    private final Context context;
+    private final Consumer<String> events;
     private final ContentResolver resolver;
     private final Set<String> cancelled = ConcurrentHashMap.newKeySet();
     private final Map<String,HttpsURLConnection> transfers = new ConcurrentHashMap<>();
     private volatile boolean closed;
 
-    Storage(MainActivity activity) {
-        this.activity = activity;
-        resolver = activity.getContentResolver();
+    Storage(Context context, Consumer<String> events) {
+        this.context = context;
+        this.events = events;
+        resolver = context.getContentResolver();
     }
 
     void cancel(String id) {
@@ -58,14 +62,19 @@ final class Storage {
         if (closed || cancelled.contains(id) || Thread.currentThread().isInterrupted()) throw new IOException("Download cancelled.");
     }
 
-    void download(JSONObject input, URL url, Uri tree, boolean archive, boolean customFolder) throws Exception {
+    JSONObject download(JSONObject input, URL url, Uri tree, boolean archive, boolean customFolder) throws Exception {
+        return download(input,url,tree,archive,customFolder,null);
+    }
+
+    JSONObject download(JSONObject input, URL url, Uri tree, boolean archive, boolean customFolder, String libraryToken) throws Exception {
         String id = input.getString("id");
         if (!id.equals(UUID.fromString(id).toString())) throw new IOException("Invalid download ID.");
-        String folder = archive ? "archive" : input.getString("folder");
+        String folder = libraryToken != null ? (input.optBoolean("backup") ? "save-backups" : "library") :
+            archive ? "archive" : input.getString("folder");
         String name = safeName(input.getString("name"));
-        if (!archive && !Arrays.asList("nes","snes","n64","gc","wii","gba","nds","3ds","switch").contains(folder)) throw new IOException("Invalid console folder.");
+        if (libraryToken == null && !archive && !Arrays.asList("nes","snes","n64","gc","wii","gba","nds","3ds","switch").contains(folder)) throw new IOException("Invalid console folder.");
         long expected = input.optLong("size", -1);
-        File staging = new File(activity.getNoBackupFilesDir(), "transfers");
+        File staging = new File(context.getNoBackupFilesDir(), "transfers");
         if (!staging.isDirectory() && !staging.mkdirs()) throw new IOException("Could not open the download staging folder.");
         File staged = new File(staging, id + ".part");
         File validator = new File(staging, id + ".etag");
@@ -73,13 +82,20 @@ final class Storage {
         boolean complete = false;
         try {
             check(id);
-            downloadFile(id, url, staged, validator, expected, archive);
+            downloadFile(id, url, staged, validator, expected, archive,libraryToken);
             check(id);
             Uri root = DocumentsContract.buildDocumentUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree));
             Uri console = root;
             if (!customFolder) {
                 console = findChild(tree, root, folder);
                 if (console == null) console = create(root, DIRECTORY, folder);
+                if (input.optBoolean("backup")) {
+                    String version = input.getString("entry");
+                    if (!version.matches("[a-f0-9]{32}")) throw new IOException("Invalid backup ID.");
+                    Uri parent = console;
+                    console = findChild(tree,parent,version);
+                    if (console == null) console = create(parent,DIRECTORY,version);
+                }
             }
             String extension = extension(name);
             if (input.optBoolean("extract") && (extension.equals("zip") || extension.equals("7z"))) {
@@ -100,6 +116,7 @@ final class Storage {
             }
             check(id);
             complete = true;
+            return new JSONObject().put("uri",created.toString()).put("tree",tree.toString()).put("name",name).put("folder",input.optBoolean("extract") && (extension.equals("zip") || extension.equals("7z")));
         } finally {
             if (!complete && created != null) {
                 try { DocumentsContract.deleteDocument(resolver, created); }
@@ -113,7 +130,7 @@ final class Storage {
         }
     }
 
-    private void downloadFile(String id, URL url, File staged, File validator, long expected, boolean archive) throws Exception {
+    private void downloadFile(String id, URL url, File staged, File validator, long expected, boolean archive, String libraryToken) throws Exception {
         String tag = "";
         if (validator.isFile() && validator.length() <= 1024) {
             try (FileInputStream in = new FileInputStream(validator)) {
@@ -129,6 +146,7 @@ final class Storage {
             if (archive && ((!host.equals("archive.org") && !host.endsWith(".archive.org")) ||
                 (url.getPort() != -1 && url.getPort() != 443))) throw new IOException("Internet Archive sent an unsupported redirect.");
             HttpsURLConnection connection = NativeBridge.connect(url);
+            if (libraryToken != null) connection.setRequestProperty("Authorization","Bearer " + libraryToken);
             connection.setRequestProperty("Accept-Encoding", "identity");
             if (offset > 0) {
                 connection.setRequestProperty("Range", "bytes=" + offset + "-");
@@ -212,7 +230,7 @@ final class Storage {
         JSONObject event = new JSONObject().put("id", id).put("status", state);
         if (progress >= 0) event.put("progress", progress);
         if (speed >= 0) event.put("speed", speed);
-        activity.transferEvent(event.toString());
+        events.accept(event.toString());
     }
 
     private void unzip(String id, File file, Uri folder, Set<String> allowed) throws Exception {

@@ -1,4 +1,4 @@
-import { ArrowRight, Plus, Tag, X } from 'lucide-react'
+import { Archive, ArrowDownToLine, ArrowRight, PackagePlus, Plus, Star, Tag, X } from 'lucide-react'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import type { DownloadJob } from '../types.ts'
 import { JobProgress, ShopBag } from './Ui.tsx'
@@ -64,9 +64,10 @@ function SearchTag({tag,open,remove}: {tag:string;open:()=>void;remove:()=>void}
   </button>
 }
 
-export function Home({browse, downloads, jobs, tags, personalCount, addTag, removeTag}: {
+export function Home({browse, downloads, jobs, tags, personalCount, addTag, removeTag, library, archive, favorites, addons}: {
   browse:(tag?:string)=>void; downloads:()=>void; jobs:DownloadJob[]
   tags:string[]; personalCount:number; addTag:(tag:TagDefinition)=>void; removeTag:(tag:string)=>void
+  library:()=>void; archive?:()=>void; favorites:()=>void; addons:()=>void
 }) {
   const recent = jobs.slice(-3).reverse()
   const [editing,setEditing] = useState(false)
@@ -91,14 +92,20 @@ export function Home({browse, downloads, jobs, tags, personalCount, addTag, remo
   return <div className="shop-home">
     <section className="home-banner" aria-labelledby="home-title">
       <div className="home-banner-copy">
-        <h1 id="home-title" className="view-title">Internet Archive downloads</h1>
-        <p>Find public files, browse an item, and save the files you choose.</p>
+        <h1 id="home-title" className="view-title">Your collection</h1>
+        <p>Browse your own library and save files to this device.</p>
         <div className="row-actions">
-          <button className="primary" onClick={() => browse()}>Open Archive <ArrowRight aria-hidden /></button>
+          <button className="primary" onClick={library}>Open library <ArrowRight aria-hidden /></button>
         </div>
       </div>
       <ShopMark/>
     </section>
+    <nav className="feature-shelf" aria-label="Browse r Shop">
+      {archive && <button className="soft-button" onClick={archive}><Archive aria-hidden/>Internet Archive</button>}
+      <button className="soft-button" onClick={favorites}><Star aria-hidden/>Favorites</button>
+      <button className="soft-button" onClick={downloads}><ArrowDownToLine aria-hidden/>Downloads</button>
+      <button className="soft-button" onClick={addons}><PackagePlus aria-hidden/>Add-ons</button>
+    </nav>
     <section aria-labelledby="tags-title">
       <div className="section-heading"><h2 id="tags-title">Search tags</h2>
         <button className="icon-button" aria-label="Add search tag" aria-expanded={editing} disabled={personalCount >= 24}

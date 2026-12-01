@@ -1,16 +1,42 @@
 import { useEffect } from 'react'
 
+function focusControl(element?:HTMLElement) {
+  if (!element) return
+  let fired = false
+  const notify = () => {fired=true}
+  element.addEventListener('focusin',notify,{once:true})
+  element.focus({preventScroll:true})
+  element.removeEventListener('focusin',notify)
+  // An unfocused Android WebView can move DOM focus without emitting focusin.
+  if (!fired && document.activeElement===element)
+    element.dispatchEvent(new FocusEvent('focusin',{bubbles:true}))
+  element.scrollIntoView({block:'nearest',inline:'nearest'})
+}
+
 function move(direction: string) {
   const root: ParentNode = document.querySelector('dialog[open]') ?? document
   const controls = [...root.querySelectorAll<HTMLElement>('button:not(:disabled), input:not(:disabled), textarea:not(:disabled), select:not(:disabled), a[href], video[controls]')]
     .filter(element => element.getClientRects().length && !element.closest('[inert]'))
   const focused = document.activeElement
-  if (!controls.includes(focused as HTMLElement)) { controls[0]?.focus(); return }
+  if (!controls.includes(focused as HTMLElement)) { focusControl(controls[0]); return }
   const current = focused!.getBoundingClientRect()
   const x = current.left + current.width / 2
   const y = current.top + current.height / 2
   const horizontal = ['ArrowLeft','ArrowRight'].includes(direction)
   const sign = ['ArrowLeft','ArrowUp'].includes(direction) ? -1 : 1
+  const rail = focused?.closest('[data-controller-nav]')
+  if (rail) {
+    const tabs = controls.filter(element=>rail.contains(element))
+    if (tabs.length>1) {
+      const first = tabs[0].getBoundingClientRect()
+      const second = tabs[1].getBoundingClientRect()
+      const horizontalRail = Math.abs(first.x-second.x)>Math.abs(first.y-second.y)
+      if (horizontal===horizontalRail) {
+        focusControl(tabs[tabs.indexOf(focused as HTMLElement)+sign])
+        return
+      }
+    }
+  }
   let best: HTMLElement | undefined
   let score = Infinity
   for (const element of controls) {
@@ -24,8 +50,7 @@ function move(direction: string) {
     const candidate = primary + cross * 3 + (cross > primary ? 100 : 0)
     if (candidate < score) { best = element; score = candidate }
   }
-  best?.focus({preventScroll:true})
-  best?.scrollIntoView({block:'nearest',inline:'nearest'})
+  focusControl(best)
 }
 
 function accept() {

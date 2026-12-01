@@ -11,7 +11,7 @@ import { TorboxService, selectTorrentFile } from '../src/services/torbox.ts'
 import { defaults, regions, systems, volumePercent, type ArchiveSearch, type DownloadJob, type Game, type Settings, type System } from '../src/types.ts'
 import { saveDownload } from './files.ts'
 
-const archive = new InternetArchiveService()
+const archive = new InternetArchiveService(undefined,true)
 const artwork = new LibretroArtwork()
 const jobs = new Map<string, DownloadJob>()
 const active = new Map<string, AbortController>()
