@@ -10,7 +10,7 @@ import { isScreenMedia, screenChoices, screenGames, screenImage, testScreenScrap
 const store = await stateStore('artwork',{})
 const maxBytes = 4*1024*1024
 const validImage = url => typeof url === 'string' &&
-  /^https:\/\/cdn2?\.steamgriddb\.com\/(?:grid|hero)\/[a-z0-9_.-]+\.(?:png|jpe?g|webp)$/i.test(url)
+  /^https:\/\/cdn2?\.steamgriddb\.com\/(?:file\/sgdb-cdn\/)?(?:grid|hero)\/[a-z0-9_.-]+\.(?:png|jpe?g|webp)$/i.test(url)
 const validRef = url => validImage(url) || isScreenMedia(url)
 const state = id => store.get()[id]
 const save = (id,update) => store.change(records => ({...records,[id]:update(records[id] ?? {})}))
@@ -91,10 +91,10 @@ export async function reviewArtwork(id,variant,flagged) {
   })
 }
 
-async function downloadImage(image) {
+async function downloadImage(image,limit=maxBytes) {
   const mime = image?.headers.get('content-type')?.split(';')[0]
   if (!image?.ok || !['image/png','image/jpeg','image/webp'].includes(mime) ||
-      Number(image.headers.get('content-length')) > maxBytes || !image.body) {
+      Number(image.headers.get('content-length')) > limit || !image.body) {
     await image?.body?.cancel()
     return undefined
   }
@@ -106,7 +106,7 @@ async function downloadImage(image) {
       const part = await reader.read()
       if (part.done) break
       bytes += part.value.length
-      if (bytes > maxBytes) return undefined
+      if (bytes > limit) return undefined
       chunks.push(part.value)
     }
     return bytes ? {mime,body:Buffer.concat(chunks,bytes)} : undefined
@@ -162,7 +162,7 @@ async function steamImage(url) {
 }
 export async function serveRemoteArtwork(res,url) {
   const image = isScreenMedia(url) ? await cachedScreenImage(url) :
-    validImage(url) ? await downloadImage(await steamImage(url)) : undefined
+    validImage(url) ? await downloadImage(await steamImage(url),32*1024*1024) : undefined
   if (!image) return false
   res.writeHead(200,{'Content-Type':image.mime,'Content-Length':image.body.length}).end(image.body)
   return true

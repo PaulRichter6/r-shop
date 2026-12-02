@@ -258,7 +258,7 @@ const server = createServer(async (req,res) => {
         saves:[...new Map((entry.versions ?? [entry]).flatMap(file=>file.saves).map(save=>[save.id,save])).values()]
           .sort((a,b)=>b.updated-a.updated).slice(0,12).map(publicRecord)})
       res.writeHead(200,{'Content-Type':'application/json'}).end(JSON.stringify({
-        version:1,companionVersion:'1.15',systems:[...new Set(all.map(entry=>entry.system))].sort(),total:items.length,artworkAvailable:artworkAvailable(),
+        version:1,companionVersion:'1.16',systems:[...new Set(all.map(entry=>entry.system))].sort(),total:items.length,artworkAvailable:artworkAvailable(),
         items:items.slice((page-1)*24,page*24).map(record),
       }))
       return

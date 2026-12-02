@@ -2,7 +2,7 @@
 
 **A self-hosted game library and Archive downloader for Android handhelds.** Browse your server from a phone or handheld, save favorites, and download the files you choose. On a single screen, tap a tile for details. On compatible two-screen devices, the second screen previews the focused entry.
 
-[Download Alpha 1.15](https://github.com/paulric6/r-shop/releases/tag/alpha-1.15) · [All releases](https://github.com/paulric6/r-shop/releases) · [Report a bug](https://github.com/paulric6/r-shop/issues/new)
+[Download Alpha 1.16](https://github.com/paulric6/r-shop/releases/tag/alpha-1.16) · [All releases](https://github.com/paulric6/r-shop/releases) · [Report a bug](https://github.com/paulric6/r-shop/issues/new)
 
 <p>
   <img src="docs/screenshots/android-home.png" alt="r Shop home screen" width="240">

@@ -9,8 +9,8 @@ android {
         applicationId 'app.cartridgeclub.handheld'
         minSdk 28
         targetSdk 36
-        versionCode 30
-        versionName '1.15-alpha'
+        versionCode 31
+        versionName '1.16-alpha'
     }
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17

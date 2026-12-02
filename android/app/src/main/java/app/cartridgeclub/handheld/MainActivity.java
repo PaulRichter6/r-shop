@@ -100,6 +100,8 @@ public final class MainActivity extends Activity implements DisplayManager.Displ
             @Override public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
                 Uri url = request.getUrl();
                 if ("https".equals(url.getScheme()) && "appassets.androidplatform.net".equals(url.getHost()) &&
+                    "/steam-art".equals(url.getPath())) return bridge.steamImage(url.getQueryParameter("image"));
+                if ("https".equals(url.getScheme()) && "appassets.androidplatform.net".equals(url.getHost()) &&
                     url.getPath()!=null && url.getPath().startsWith("/screen-art/")) {
                     WebResourceResponse image=bridge.screenMedia(url);
                     return image!=null ? image : new WebResourceResponse("text/plain","utf-8",404,"Not found",

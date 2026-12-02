@@ -308,6 +308,9 @@ export function Addons({settings, save, restoreTags, openList}: {
             <label className="toggle addon-toggle"><input type="checkbox" checked={enabled} aria-label={'Enable ' + pack.name}
               onChange={() => run(() => save(toggleAddon(settings,pack.id)))}/>{enabled ? 'Enabled' : 'Disabled'}</label>
           </div>
+          {enabled && pack.collections.length > 0 && <p className="muted">
+            Archive game searches use the files in the listed items. Search tags only filter results.
+          </p>}
           {enabled && !!pack.lists?.length && <div className="filters" role="group" aria-label={pack.name+' quick lists'}>
             {pack.lists.filter(list=>settings.archiveEnabled || list.mode==='library' || list.mode==='favorites')
               .map(list => <button key={list.id} onClick={() => openList(pack.id+'/'+list.id)}>{list.name}</button>)}

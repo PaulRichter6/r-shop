@@ -737,6 +737,44 @@ public final class NativeBridge {
         return libraryImage("/v1/artwork-preview?id=" + Uri.encode(reference));
     }
 
+    private static boolean steamImageUrl(String url) {
+        return url != null && url.length() <= 512 &&
+            url.matches("(?i)https://cdn2?\\.steamgriddb\\.com/(?:file/sgdb-cdn/)?(?:grid|hero)/[a-z0-9_.-]+\\.(?:png|jpe?g|webp)");
+    }
+
+    android.webkit.WebResourceResponse steamImage(String address) {
+        for (int attempt=0;attempt<2 && steamImageUrl(address);attempt++) {
+            try {
+                HttpsURLConnection http=connect(new URL(address));
+                http.setConnectTimeout(5000);
+                http.setReadTimeout(10000);
+                http.setRequestProperty("Accept","image/webp,image/png,image/jpeg");
+                try {
+                    int status=http.getResponseCode();
+                    if (status>=300 && status<400) {
+                        address=http.getHeaderField("Location");
+                        continue;
+                    }
+                    String mime=imageMime(http);
+                    if (status!=200 || mime==null || http.getContentLengthLong()>32L*1024*1024) break;
+                    try (InputStream input=http.getInputStream()) {
+                        return new android.webkit.WebResourceResponse(mime,null,200,"OK",
+                            java.util.Collections.singletonMap("Cache-Control","private, max-age=86400"),
+                            new ByteArrayInputStream(readLimited(input,32*1024*1024)));
+                    }
+                } finally {http.disconnect();}
+            } catch (Exception ignored) {break;}
+        }
+        return missingImage();
+    }
+
+    private static String imageMime(HttpsURLConnection http) {
+        String header=http.getContentType();
+        if (header==null) return null;
+        String mime=header.split(";",2)[0].trim();
+        return mime.matches("image/(?:png|jpeg|webp)") ? mime : null;
+    }
+
     private android.webkit.WebResourceResponse libraryImage(String path) {
         String address = prefs.getString("library-address","");
         if (!address.isEmpty()) {
@@ -746,17 +784,21 @@ public final class NativeBridge {
                 connection.setReadTimeout(7000);
                 connection.setRequestProperty("Authorization","Bearer " + key("library-token"));
                 try {
-                    String mime = connection.getContentType();
-                    if (connection.getResponseCode() == 200 &&
-                        ("image/png".equals(mime) || "image/jpeg".equals(mime) || "image/webp".equals(mime))) {
+                    int status=connection.getResponseCode();
+                    String mime=imageMime(connection);
+                    if (status == 200 && mime!=null) {
                         try (InputStream in = connection.getInputStream()) {
                             return new android.webkit.WebResourceResponse(mime,null,
-                                new ByteArrayInputStream(readLimited(in,4 * 1024 * 1024)));
+                                new ByteArrayInputStream(readLimited(in,32 * 1024 * 1024)));
                         }
                     }
                 } finally {connection.disconnect();}
             } catch (Exception ignored) {}
         }
+        return missingImage();
+    }
+
+    private static android.webkit.WebResourceResponse missingImage() {
         return new android.webkit.WebResourceResponse("image/png",null,404,"Not Found",java.util.Collections.emptyMap(),
             new ByteArrayInputStream(new byte[0]));
     }

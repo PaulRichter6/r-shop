@@ -476,8 +476,9 @@ export default function App() {
               {result.games.map(entry => <GameCard key={entry.id} game={entry} open={open} preview={dual ? highlight : undefined}
                 artworkEnabled={addonSettings.artworkEnabled !== false} artworkProvider={addonSettings.artworkProvider}/>)}
             </div> : !loading && (hasGameSources
-              ? <div className="feedback"><p>{query.trim() ? 'No matching games in the enabled Archive items.' : 'No supported games found.'}</p>
+              ? <div className="feedback"><p>{query.trim() ? 'No matching games in the selected Archive items.' : 'No supported games found in the selected Archive items.'}</p>
                   {address && <button className="soft-button" onClick={()=>switchSource('library')}>Search your library</button>}
+                  <button className="soft-button" onClick={() => navigate('addons')}>Check Archive sources</button>
                 </div>
               : <div className="feedback">Enable a source to search by game title.
                   <button className="soft-button" onClick={() => navigate('addons')}>Open Add-ons</button>

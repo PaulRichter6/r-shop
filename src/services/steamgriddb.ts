@@ -2,10 +2,9 @@ import { normalize } from './names.ts'
 import type { LibraryArtworkResult, LibraryArtworkVariant } from '../types.ts'
 
 interface Match {id:number; name:string}
-interface Grid {url:string; width:number; height:number; score:number}
+interface Grid {url:string; thumb?:string; width:number; height:number; score:number}
 const allowedImage = (url:unknown,kind:'grid'|'hero') => typeof url==='string' &&
-  /^https:\/\/cdn2?\.steamgriddb\.com\/(?:grid|hero)\/[a-z0-9_.-]+\.(?:png|jpe?g|webp)$/i.test(url) &&
-  new URL(url).pathname.startsWith('/'+kind+'/')
+  new RegExp('^https://cdn2?\\.steamgriddb\\.com/(?:file/sgdb-cdn/)?'+kind+'/[a-z0-9_.-]+\\.(?:png|jpe?g|webp)$','i').test(url)
 
 export async function withDeviceArtwork(
   server:()=>Promise<LibraryArtworkResult>, device:()=>Promise<LibraryArtworkResult | undefined>
@@ -47,7 +46,8 @@ export class SteamGridArtwork {
       for (const grid of rows.filter(row=>allowedImage(row.url,kind) &&
         (variant==='wide' ? row.width>row.height : row.height>=row.width))
         .sort((a,b)=>Number(b.height>b.width)-Number(a.height>a.width)||(b.score || 0)-(a.score || 0)).slice(0,6)) {
-        if (!choices.some(choice=>choice.url===grid.url)) choices.push({url:grid.url,thumb:grid.url,title:game.name})
+        if (!choices.some(choice=>choice.url===grid.url))
+          choices.push({url:grid.url,thumb:allowedImage(grid.thumb,kind) ? grid.thumb! : grid.url,title:game.name})
       }
     }
     return {query,choices,provider:'steamgriddb',
@@ -66,9 +66,10 @@ export class SteamGridArtwork {
       const ids = [...new Set(matches.map(match => match.id))]
       if (ids.length !== 1) return undefined
       const covers = await this.request<Grid>('grids/game/' + ids[0])
-      return covers.filter(grid => grid.height >= grid.width && allowedImage(grid.url,'grid'))
+      const best=covers.filter(grid => grid.height >= grid.width && allowedImage(grid.url,'grid'))
         .sort((a,b) => Number(b.width === 600 && b.height === 900) - Number(a.width === 600 && a.height === 900) ||
-          (b.score || 0) - (a.score || 0))[0]?.url
+          (b.score || 0) - (a.score || 0))[0]
+      return best && (allowedImage(best.thumb,'grid') ? best.thumb : best.url)
     }).catch(() => {
       this.unavailableUntil = Date.now() + 60_000
       this.covers.delete(key)
