@@ -341,6 +341,7 @@ public final class NativeBridge {
     private JSONObject steamArtwork(String path, String apiKey) throws Exception {
         if (apiKey.isEmpty()) return null;
         if (path.matches("grids/game/[0-9]{1,16}")) path += "?dimensions=600x900,342x482,660x930&types=static&nsfw=false&humor=false&epilepsy=false";
+        else if (path.matches("heroes/game/[0-9]{1,16}")) path += "?types=static&nsfw=false&humor=false&epilepsy=false";
         else if (!path.startsWith("search/autocomplete/") || path.length() > 1500 ||
             !Uri.decode(path.substring("search/autocomplete/".length())).matches("[\\p{L}\\p{M}\\p{N} ]{1,120}") ||
             !path.matches("search/autocomplete/(?:[A-Za-z0-9]|%[A-Fa-f0-9]{2}){1,1440}"))

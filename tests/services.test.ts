@@ -4,7 +4,7 @@ import { InternetArchiveService } from '../src/services/internet-archive.ts'
 import { activeCollections, activeLists, activeSearchTags, createAddon, installAddon, parseAddon, replaceAddon, toggleAddon } from '../src/services/addons.ts'
 import { systems } from '../src/types.ts'
 import { TorboxService, TorboxTransportError, selectTorrentFile } from '../src/services/torbox.ts'
-import { SteamGridArtwork } from '../src/services/steamgriddb.ts'
+import { SteamGridArtwork, withDeviceArtwork } from '../src/services/steamgriddb.ts'
 import { matchesExtension, parseSearchTag } from '../src/services/search-tags.ts'
 
 const target = {path:'Games/Sample (USA) (En,Fr).gba', region:'USA', languages:['En','Fr'], size:24}
@@ -153,6 +153,24 @@ test('SteamGridDB selects an exact, unambiguous title and caches a portrait cove
   assert.equal(await artwork.cover('Kart Tour 7'),cover)
   assert.equal(await artwork.cover('Kart Tour 7'),cover)
   assert.deepEqual(requests,['search/autocomplete/kart%20tour%207','grids/game/7'])
+})
+
+test('Library artwork reuses the device key when the server has no artwork provider', async () => {
+  const requests:string[]=[]
+  const artwork=new SteamGridArtwork(async <T,>(path:string)=>{
+    requests.push(path)
+    if (path.includes('autocomplete')) return [{id:42,name:'Test Strategy'}] as T[]
+    return [{url:'https://cdn.steamgriddb.com/hero/test.webp',width:1280,height:720,score:5},
+      {url:'https://example.test/hero/test.webp',width:1280,height:720,score:10}] as T[]
+  })
+  const result=await withDeviceArtwork(async ()=>{throw new Error('Choose and save a provider in Settings → Sources.')},
+    ()=>artwork.search('Test Strategy','wide'))
+  assert.deepEqual(requests,['search/autocomplete/test%20strategy','heroes/game/42'])
+  assert.deepEqual(result.choices,[{url:'https://cdn.steamgriddb.com/hero/test.webp',
+    thumb:'https://cdn.steamgriddb.com/hero/test.webp',title:'Test Strategy'}])
+  await assert.rejects(withDeviceArtwork(async ()=>{throw new Error('Library request returned status 401.')},
+    ()=>artwork.search('Test Strategy','wide')),/401/)
+  assert.equal(requests.length,2)
 })
 
 test('Archive file browsing searches multiple media types and hides restricted or unsafe files', async () => {

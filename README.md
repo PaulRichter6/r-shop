@@ -2,7 +2,7 @@
 
 **A self-hosted game library and Archive downloader for Android handhelds.** Browse your server from a phone or handheld, save favorites, and download the files you choose. On a single screen, tap a tile for details. On compatible two-screen devices, the second screen previews the focused entry.
 
-[Download Alpha 1.13](https://github.com/paulric6/r-shop/releases/tag/alpha-1.13) · [All releases](https://github.com/paulric6/r-shop/releases) · [Report a bug](https://github.com/paulric6/r-shop/issues/new)
+[Download Alpha 1.14](https://github.com/paulric6/r-shop/releases/tag/alpha-1.14) · [All releases](https://github.com/paulric6/r-shop/releases) · [Report a bug](https://github.com/paulric6/r-shop/issues/new)
 
 <p>
   <img src="docs/screenshots/android-home.png" alt="r Shop home screen" width="240">
@@ -48,7 +48,7 @@ Starting with Alpha 1.12, the app checks GitHub Releases automatically and shows
 
 Games groups supported game files from enabled Archive add-ons. Links and file lists are checked against the Archive source policy. When an eligible item supplies a torrent, you can request an individual file through your TorBox account. TorBox may cache the whole torrent while r Shop requests a direct link for the selected file only. The optional extractor handles compatible ZIP and 7z files. The Android version encrypts the key with Android Keystore. Only TorBox is implemented in this alpha.
 
-Games displays 12 games per full page. On Android, choose **SteamGridDB** or **ScreenScraper** in **Add-ons → Built-in → Game artwork**. SteamGridDB uses an API key. ScreenScraper uses a developer ID and password plus a user account. Credentials are encrypted on the device. Selected providers receive artwork lookups for visible games. Libretro supplies fallback artwork. Turn the add-on off to use the original Archive imagery.
+Games displays 12 games per full page. On Android, choose **SteamGridDB** or **ScreenScraper** in **Add-ons → Built-in → Game artwork**. SteamGridDB uses an API key. ScreenScraper uses a developer ID and password plus a user account. Credentials are encrypted on the device. Selected providers receive artwork lookups for visible games. Libretro supplies fallback Archive artwork. When the companion has no artwork provider, Android can use its saved SteamGridDB key for manual library searches and visible entries with missing covers. When you select a cover, the companion saves the image URL.
 
 </details>
 

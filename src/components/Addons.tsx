@@ -60,7 +60,7 @@ function ArtworkAddon({enabled,toggle,provider,selectProvider}: {
   return <article className="addon-card">
     <div className="addon-row">
       <span className="tile-icon"><Image aria-hidden /></span>
-      <div><h2>Game artwork</h2><p>Load covers and screenshots for Archive games. Set up server library artwork in Settings → Sources.</p></div>
+      <div><h2>Game artwork</h2><p>Load Archive artwork and fill missing library covers with your saved SteamGridDB key.</p></div>
       <label className="toggle addon-toggle"><input type="checkbox" checked={enabled}
         aria-label="Enable game artwork" onChange={event => toggle(event.target.checked)}/>
         {enabled ? 'Enabled' : 'Disabled'}

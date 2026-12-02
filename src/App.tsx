@@ -434,6 +434,7 @@ export default function App() {
         favorites={() => navigate('favorites')} addons={() => navigate('addons')} downloads={() => setPanel('downloads')} jobs={jobs}/>}
       {view === 'addons' && <Addons settings={addonSettings} save={saveAddons} restoreTags={restoreTags} openList={openAddonList}/>}
       {isLibrary && <Library key={address+'|'+(libraryList?.key ?? '')} address={address}
+        artworkEnabled={addonSettings.artworkEnabled !== false}
         query={libraryQuery} initialSystem={librarySystem ?? ''} initialKind={libraryKind}
         initialSort={libraryList?.sort as LibrarySort | undefined} heading={libraryList?.name}
         extensions={tagExtensions.length ? tagExtensions : libraryList?.extensions ?? noExtensions} revision={libraryRevision}
@@ -497,6 +498,7 @@ export default function App() {
       favorite={isFavorite(gameFavorite(game))} toggleFavorite={() => saveFavorite(gameFavorite(game))}
       configure={() => openSettings('downloads')} queued={() => setPanel('downloads')}/>}
     {panel === 'library' && libraryEntry && <LibraryDetail key={libraryEntry.id} entry={libraryEntry} close={close}
+      artworkEnabled={addonSettings.artworkEnabled !== false}
       configure={() => openSettings('downloads')} queued={() => setPanel('downloads')}
       onSaveChange={()=>setLibraryRevision(value=>value+1)}
       revision={libraryRevision} onArtwork={entry => {

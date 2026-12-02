@@ -183,6 +183,7 @@ export interface DesktopApi {
   connectLibrary?(address:string, token:string): Promise<string>
   libraryCatalog?(query:string, system:string, page:number, extensions:string[], signal:AbortSignal, kind?:LibraryKind, missing?:string, sort?:LibrarySort): Promise<LibraryCatalog>
   libraryArtwork?(id:string,query:string,variant:LibraryArtworkVariant,provider?:LibraryArtworkProvider):Promise<LibraryArtworkResult>
+  deviceLibraryCover?(title:string):Promise<string | undefined>
   saveLibraryArtwork?(id:string,query:string,variant:LibraryArtworkVariant,url:string):Promise<void>
   flagLibraryArtwork?(id:string,variant:LibraryArtworkVariant,review:boolean):Promise<void>
   librarySettings?(address:string,body?:LibrarySettingsAction):Promise<LibrarySettings>

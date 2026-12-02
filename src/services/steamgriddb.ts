@@ -1,7 +1,21 @@
 import { normalize } from './names.ts'
+import type { LibraryArtworkResult, LibraryArtworkVariant } from '../types.ts'
 
 interface Match {id:number; name:string}
 interface Grid {url:string; width:number; height:number; score:number}
+
+export async function withDeviceArtwork(
+  server:()=>Promise<LibraryArtworkResult>, device:()=>Promise<LibraryArtworkResult | undefined>
+) {
+  try {return await server()}
+  catch (error) {
+    if (!(error instanceof Error) || !/^(?:Choose and save a provider|Set up an artwork provider) in Settings/.test(error.message))
+      throw error
+    const result=await device()
+    if (result) return result
+    throw error
+  }
+}
 
 export class SteamGridArtwork {
   private readonly covers = new Map<string,Promise<string | undefined>>()
@@ -12,6 +26,28 @@ export class SteamGridArtwork {
   constructor(request: <T>(path:string)=>Promise<T[]>) { this.request = request }
 
   clear() {this.covers.clear();this.unavailableUntil = 0}
+
+  async search(title:string,variant:LibraryArtworkVariant):Promise<LibraryArtworkResult> {
+    const query=title.trim().slice(0,120)
+    const term=normalize(query)
+    if (!term) return {query,choices:[],provider:'steamgriddb'}
+    const matches=(await this.request<Match>('search/autocomplete/'+encodeURIComponent(term)))
+      .filter(game=>Number.isSafeInteger(game.id) && game.id>0 && typeof game.name==='string')
+    matches.sort((a,b)=>Number(normalize(b.name)===term)-Number(normalize(a.name)===term))
+    const kind=variant==='wide' ? 'hero' : 'grid'
+    const endpoint=variant==='wide' ? 'heroes' : 'grids'
+    const choices:LibraryArtworkResult['choices']=[]
+    for (const game of [...new Map(matches.map(game=>[game.id,game])).values()].slice(0,3)) {
+      const rows=await this.request<Grid>(endpoint+'/game/'+game.id)
+      for (const grid of rows.filter(row=>typeof row.url==='string' && row.url.startsWith('https://cdn.steamgriddb.com/'+kind+'/') &&
+        /^https:\/\/cdn\.steamgriddb\.com\/(?:grid|hero)\/[a-z0-9_.-]+\.(?:png|jpe?g|webp)$/i.test(row.url) &&
+        (variant==='wide' ? row.width>row.height : row.height>row.width))
+        .sort((a,b)=>(b.score || 0)-(a.score || 0)).slice(0,6)) {
+        if (!choices.some(choice=>choice.url===grid.url)) choices.push({url:grid.url,thumb:grid.url,title:game.name})
+      }
+    }
+    return {query,choices,provider:'steamgriddb'}
+  }
 
   cover(title:string):Promise<string | undefined> {
     const key = normalize(title)

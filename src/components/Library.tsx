@@ -1,5 +1,5 @@
 import { ArrowDownToLine, ArrowLeft, ArrowRight, Gamepad2, Image, LibraryBig, Server, Star } from 'lucide-react'
-import { useEffect, useState, type FormEvent } from 'react'
+import { useEffect, useRef, useState, type FormEvent } from 'react'
 import type { ArchiveItem, DeviceGame, Game, LibraryArtworkProvider, LibraryArtworkResult, LibraryArtworkVariant, LibraryCatalog, LibraryDiagnostics, LibraryEntry, LibraryKind, LibrarySort, SaveVersion } from '../types.ts'
 import { Overlay } from './Overlay.tsx'
 import { Artwork, PanelHeading } from './Ui.tsx'
@@ -22,6 +22,30 @@ export const libraryCover = (entry:LibraryEntry,wide = false,revision = 0) =>
   (entry.cover || entry.wideCover) && /^[a-f0-9]{32}$/.test(entry.id) ?
     '/library-cover/' + entry.id + '?wide='+(wide ? 1 : 0)+'&v='+revision : undefined
 const libraryKinds:[LibraryKind,string][] = [['Game','ROMs'],['Port','Ports'],['Recomp','Recomps'],['Save','Saves'],['BIOS','BIOS']]
+
+function LibraryArtwork({entry,revision,enabled,className=''}:{
+  entry:LibraryEntry;revision:number;enabled?:boolean;className?:string
+}) {
+  const target=useRef<HTMLDivElement>(null)
+  const [fallback,setFallback]=useState<{title:string;url:string}>()
+  const cover=libraryCover(entry,false,revision)
+  useEffect(()=>{
+    const element=target.current
+    const lookup=window.cartridge?.deviceLibraryCover
+    if (!enabled || !element || !lookup || cover || entry.kind==='Save' || entry.kind==='BIOS') return
+    let active=true
+    const observer=new IntersectionObserver(entries=>{
+      if (!entries.some(item=>item.isIntersecting)) return
+      observer.disconnect()
+      void lookup(entry.title).then(url=>{if(active && url)setFallback({title:entry.title,url})}).catch(()=>{})
+    })
+    observer.observe(element)
+    return ()=>{active=false;observer.disconnect()}
+  },[cover,enabled,entry.title,entry.kind])
+  const url=cover ?? (enabled && fallback?.title===entry.title ? fallback.url : undefined)
+  return <div ref={target}>{url ? <Artwork game={{artwork:url,openArchiveCover:true}} className={className}/> :
+    <div className={'artwork library-art '+className}><LibraryBig aria-hidden/></div>}</div>
+}
 
 export function LibraryConnection({address,close,connected}: {address:string;close:()=>void;connected:(address:string)=>void}) {
   const [value,setValue] = useState(address)
@@ -78,12 +102,12 @@ export function LibraryConnection({address,close,connected}: {address:string;clo
   </Overlay>
 }
 
-export function Library({address,query,initialSystem,initialKind,initialSort,heading,extensions,configure,configureStorage,open,preview,revision}: {
+export function Library({address,query,initialSystem,initialKind,initialSort,heading,extensions,configure,configureStorage,open,preview,revision,artworkEnabled}: {
   address:string;query:string;initialSystem:string;extensions:string[];configure:()=>void
   initialKind?:LibraryKind;initialSort?:LibrarySort;heading?:string
   configureStorage:()=>void
   open:(entry:LibraryEntry)=>void;preview?:(entry:LibraryEntry)=>void
-  revision:number
+  revision:number;artworkEnabled?:boolean
 }) {
   const [system,setSystem] = useState(initialSystem)
   const [kind,setKind] = useState<LibraryKind | undefined>(initialKind)
@@ -164,8 +188,7 @@ export function Library({address,query,initialSystem,initialKind,initialSort,hea
       {!!result?.items.length && <div className="results-grid" aria-busy={loading}>
         {result.items.map(entry => <button className="game-card" key={entry.id} data-library-entry-id={entry.id} onClick={() => open(entry)}
           onFocus={preview ? () => preview(entry) : undefined} onPointerEnter={preview ? () => preview(entry) : undefined}>
-          {entry.cover ? <Artwork game={{artwork:libraryCover(entry,false,revision),openArchiveCover:true}}/> :
-            <span className="artwork library-art"><LibraryBig aria-hidden/></span>}
+          <LibraryArtwork entry={entry} revision={revision} enabled={artworkEnabled}/>
           <span className="card-copy"><strong className="card-title">{entry.title}</strong><span className="card-meta">
             {entry.system} · {entry.versions?.length ? entry.versions.length+' files' :
               (entry.kind && entry.kind !== 'Game' ? entry.kind + ' · ' : '')+size(entry.size)}
@@ -181,9 +204,9 @@ export function Library({address,query,initialSystem,initialKind,initialSort,hea
   </section>
 }
 
-export function LibraryDetail({entry,close,queued,configure,favorite,toggle,revision,onArtwork,onSaveChange}: {
+export function LibraryDetail({entry,close,queued,configure,favorite,toggle,revision,onArtwork,onSaveChange,artworkEnabled}: {
   entry:LibraryEntry;close:()=>void;queued:()=>void;configure:()=>void;favorite:boolean;toggle:()=>void
-  revision:number;onArtwork:(entry:LibraryEntry)=>void;onSaveChange:()=>void
+  revision:number;onArtwork:(entry:LibraryEntry)=>void;onSaveChange:()=>void;artworkEnabled?:boolean
 }) {
   const [busy,setBusy] = useState(false)
   const [error,setError] = useState('')
@@ -250,8 +273,7 @@ export function LibraryDetail({entry,close,queued,configure,favorite,toggle,revi
   return <Overlay close={close} label={entry.title}>
     <PanelHeading title={entry.title} icon={LibraryBig} close={close}/>
     <div className="panel-body detail-stack">
-      {entry.cover ? <Artwork game={{artwork:libraryCover(entry,false,revision),openArchiveCover:true}} className="detail-cover library-detail-art"/> :
-        <div className="artwork library-art library-detail-art"><LibraryBig aria-hidden/></div>}
+      <LibraryArtwork entry={entry} revision={revision} enabled={artworkEnabled} className="detail-cover library-detail-art"/>
       <p className="muted">{entry.system} · {entry.kind ?? 'Game'} · {size(entry.size)}</p>
       <p className="library-filename">{entry.name}</p>
       {error && <p role="alert" className="error">{error}</p>}

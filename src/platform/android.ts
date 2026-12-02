@@ -1,6 +1,6 @@
 import { InternetArchiveService } from '../services/internet-archive.ts'
 import { LibretroArtwork } from '../services/libretro.ts'
-import { SteamGridArtwork } from '../services/steamgriddb.ts'
+import { SteamGridArtwork, withDeviceArtwork } from '../services/steamgriddb.ts'
 import { normalize } from '../services/names.ts'
 import type { LibraryArtworkProvider } from '../types.ts'
 import { TorboxService, TorboxTransportError, selectTorrentFile } from '../services/torbox.ts'
@@ -303,7 +303,10 @@ export function installAndroidApi() {
         typeof entry.name === 'string' && typeof entry.system === 'string' && Number.isSafeInteger(entry.size) && entry.size >= 0),
         systems:result.systems.filter(system => typeof system === 'string')}
     },
-    libraryArtwork:(id,query,variant,provider) => call<LibraryArtworkResult>('library-artwork',{id,query,variant,provider}),
+    libraryArtwork:(id,query,variant,provider) => withDeviceArtwork(
+      ()=>call<LibraryArtworkResult>('library-artwork',{id,query,variant,provider}),
+      async ()=>provider!=='screenscraper' && await artworkKeySaved() ? steam.search(query,variant) : undefined),
+    deviceLibraryCover:async title=>await artworkKeySaved() ? steam.cover(title) : undefined,
     saveLibraryArtwork:async (id,query,variant,url) => {await call('library-artwork',{id,query,variant,url})},
     flagLibraryArtwork:async (id,variant,review) => {await call('library-artwork',{id,query:'',variant,review})},
     librarySettings:(address,body) => call('library-settings',{address,body}),
