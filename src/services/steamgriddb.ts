@@ -39,15 +39,20 @@ export class SteamGridArtwork {
       .filter(game=>Number.isSafeInteger(game.id) && game.id>0 && typeof game.name==='string')
     matches.sort((a,b)=>Number(normalize(b.name)===term)-Number(normalize(a.name)===term))
     const kind=variant==='wide' ? 'hero' : 'grid'
-    const endpoint=variant==='wide' ? 'heroes' : 'grids'
+    const alternate=kind==='hero' ? 'grid' : 'hero'
     const choices:LibraryArtworkResult['choices']=[]
     for (const game of [...new Map(matches.map(game=>[game.id,game])).values()].slice(0,3)) {
-      const rows=await this.request<Grid>(endpoint+'/game/'+game.id)
-      for (const grid of rows.filter(row=>allowedImage(row.url,kind) &&
-        (variant==='wide' ? row.width>row.height : row.height>=row.width))
-        .sort((a,b)=>Number(b.height>b.width)-Number(a.height>a.width)||(b.score || 0)-(a.score || 0)).slice(0,6)) {
-        if (!choices.some(choice=>choice.url===grid.url))
-          choices.push({url:grid.url,thumb:allowedImage(grid.thumb,kind) ? grid.thumb! : grid.url,title:game.name})
+      const load = async (type:'grid'|'hero') => {
+        const rows=await this.request<Grid>((type==='hero' ? 'heroes' : 'grids')+'/game/'+game.id)
+        const fits=(row:Grid) => variant==='wide' ? row.width>row.height : row.height>row.width
+        return rows.filter(row=>allowedImage(row.url,type))
+          .sort((a,b)=>Number(fits(b))-Number(fits(a))||(b.score || 0)-(a.score || 0))
+          .map(row=>({url:row.url,thumb:allowedImage(row.thumb,type) ? row.thumb! : row.url,title:game.name}))
+      }
+      const preferred=await load(kind)
+      const options=preferred.length < 4 ? [...preferred,...await load(alternate)] : preferred
+      for (const choice of options.slice(0,18)) {
+        if (!choices.some(existing=>existing.url===choice.url)) choices.push(choice)
       }
     }
     return {query,choices,provider:'steamgriddb',

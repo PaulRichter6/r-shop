@@ -354,6 +354,8 @@ public final class NativeBridge {
         try {
             int status = connection.getResponseCode();
             if (status == 401 || status == 403) throw new IOException("SteamGridDB rejected the API key.");
+            if (status == 404 && (path.startsWith("grids/game/") || path.startsWith("heroes/game/")))
+                return new JSONObject().put("success", true).put("data", new JSONArray());
             if (status != 200) throw new IOException("SteamGridDB returned status " + status + ".");
             try (InputStream in = connection.getInputStream()) {
                 JSONObject response = new JSONObject(new String(readLimited(in, 512 * 1024), StandardCharsets.UTF_8));

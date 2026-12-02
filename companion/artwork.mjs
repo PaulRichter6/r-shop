@@ -26,6 +26,7 @@ async function api(path) {
     })
   } catch {throw new Error('The library server could not reach SteamGridDB. Check its internet connection and DNS.')}
   if (response.status === 429) availableAfter = Date.now()+60_000
+  if (response.status === 404 && /^(?:heroes|grids)\/game\//.test(path)) return []
   if (!response.ok) throw new Error(response.status === 401 || response.status === 403
     ? 'SteamGridDB rejected the server API key.' : 'SteamGridDB returned status '+response.status+'.')
   const payload = await response.json()
@@ -38,11 +39,11 @@ async function ids(query) {
   return (await api('search/autocomplete/'+encodeURIComponent(terms))).filter(item =>
     Number.isSafeInteger(item.id) && item.id>0 && typeof item.name === 'string')
 }
-async function images(gameId, variant) {
-  const endpoint = variant === 'wide' ? 'heroes' : 'grids'
+async function images(gameId, variant, endpoint, manual) {
+  const fits = item => variant === 'wide' ? item.width>item.height : item.height>item.width
   return (await api(endpoint+'/game/'+gameId+'?types=static&nsfw=false&humor=false&epilepsy=false'))
-    .filter(item => validImage(item.url) && (variant === 'wide' ? item.width>item.height : item.height>=item.width))
-    .sort((a,b) => Number(b.height>b.width)-Number(a.height>a.width)||(b.score ?? 0)-(a.score ?? 0)).slice(0,6).map(item=>({
+    .filter(item => validImage(item.url) && (manual || fits(item) || variant === 'portrait' && item.height===item.width))
+    .sort((a,b) => Number(fits(b))-Number(fits(a))||(b.score ?? 0)-(a.score ?? 0)).map(item=>({
       url:item.url,thumb:validImage(item.thumb) ? item.thumb : item.url,
     }))
 }
@@ -62,8 +63,15 @@ export const artworkFor = id => {
     query:typeof query === 'string' ? query : undefined,review:Array.isArray(review) ? review : []}
 }
 const gamesFor = (provider,term,entry) => provider === 'screenscraper' ? screenGames(term,entry.system) : ids(term)
-const choicesFor = async (provider,game,variant) => provider === 'screenscraper' ? screenChoices(game,variant) :
-  (await images(game.id,variant)).map(image => ({...image,title:game.name}))
+async function choicesFor(provider,game,variant,manual=false) {
+  if (provider === 'screenscraper') return screenChoices(game,variant)
+  const endpoint = variant === 'wide' ? 'heroes' : 'grids'
+  const primary = await images(game.id,variant,endpoint,manual)
+  const options = manual && primary.length < 4
+    ? [...primary,...await images(game.id,variant, endpoint === 'heroes' ? 'grids' : 'heroes',true)] : primary
+  return [...new Map(options.map(image => [image.url,image])).values()].slice(0,manual ? 18 : 1)
+    .map(image => ({...image,title:game.name}))
+}
 export async function artworkCandidates(entry,query,variant,requested) {
   const available = artworkProviders()
   const provider = requested || available[0]
@@ -72,11 +80,11 @@ export async function artworkCandidates(entry,query,variant,requested) {
   const term = query.trim() || artworkFor(entry.id).query || stem(entry.title)
   const games = (await gamesFor(provider,term,entry)).slice(0,3)
   const choices = []
-  for (const game of games) choices.push(...await choicesFor(provider,game,variant))
+  for (const game of games) choices.push(...await choicesFor(provider,game,variant,true))
   return {query:term,choices,provider}
 }
 export async function setArtwork(entry,query,variant,url) {
-  const steam = validImage(url) && url.includes(variant === 'wide' ? '/hero/' : '/grid/')
+  const steam = validImage(url)
   if (!steam && !isScreenMedia(url,variant)) throw new Error('Select artwork from the search results.')
   if (isScreenMedia(url) && !await cachedScreenImage(url,true)) throw new Error('Could not download the selected artwork.')
   await save(entry.id,previous=>({...previous,[variant]:url,query:query.trim().slice(0,120),manual:true,

@@ -328,7 +328,7 @@ export function LibraryDetail({entry,close,queued,configure,favorite,toggle,revi
             <Artwork game={{artwork:choice.thumb,openArchiveCover:true}}/>
             <span className="card-copy"><strong className="card-title">{choice.title}</strong></span>
           </button>)}</div> : <p className="feedback">{art.emptyReason==='title' ? 'SteamGridDB found no matching title.' :
-          art.emptyReason==='images' ? 'SteamGridDB found the title, but returned no images in this format.' :
+          art.emptyReason==='images' ? 'SteamGridDB found the title, but returned no supported cover or banner images.' :
           'No artwork found. Try another search name.'}</p>)}
       </form>}
       {!!entry.saves?.length && <section className="detail-stack">

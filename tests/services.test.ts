@@ -165,12 +165,12 @@ test('Library artwork reuses the device key when the server has no artwork provi
   })
   const result=await withDeviceArtwork(async ()=>{throw new Error('Choose and save a provider in Settings → Sources.')},
     ()=>artwork.search('Test Strategy','wide'))
-  assert.deepEqual(requests,['search/autocomplete/test%20strategy','heroes/game/42'])
+  assert.deepEqual(requests,['search/autocomplete/test%20strategy','heroes/game/42','grids/game/42'])
   assert.deepEqual(result.choices,[{url:'https://cdn.steamgriddb.com/hero/test.webp',
     thumb:'https://cdn.steamgriddb.com/hero/test.webp',title:'Test Strategy'}])
   await assert.rejects(withDeviceArtwork(async ()=>{throw new Error('Library request returned status 401.')},
     ()=>artwork.search('Test Strategy','wide')),/401/)
-  assert.equal(requests.length,2)
+  assert.equal(requests.length,3)
 })
 
 test('Library artwork accepts square covers on the alternate SteamGridDB CDN after an empty server search',async()=>{
@@ -180,6 +180,20 @@ test('Library artwork accepts square covers on the alternate SteamGridDB CDN aft
   const result=await withDeviceArtwork(async()=>({query:'Test Strategy',choices:[]}),
     ()=>service.search('Test Strategy','portrait'))
   assert.equal(result.choices[0]?.url,'https://cdn2.steamgriddb.com/grid/example.webp')
+})
+
+test('Manual wide artwork search falls back to grids and keeps extra sizes', async () => {
+  const grids = Array.from({length:10}, (_,index)=>({
+    url:'https://cdn2.steamgriddb.com/grid/cover-'+index+'.webp', width:600, height:index===0 ? 300 : 900,
+  }))
+  const service = new SteamGridArtwork(async <T,>(path:string) => {
+    if (path.startsWith('search/')) return [{id:42,name:'Test Strategy'}] as T[]
+    if (path.startsWith('heroes/')) return []
+    return grids as T[]
+  })
+  const result = await service.search('Test Strategy','wide')
+  assert.equal(result.choices.length, 10)
+  assert.equal(result.choices[0]?.url, grids[0].url)
 })
 
 test('Archive file browsing searches multiple media types and hides restricted or unsafe files', async () => {
