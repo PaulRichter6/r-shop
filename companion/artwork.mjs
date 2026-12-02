@@ -10,7 +10,7 @@ import { isScreenMedia, screenChoices, screenGames, screenImage, testScreenScrap
 const store = await stateStore('artwork',{})
 const maxBytes = 4*1024*1024
 const validImage = url => typeof url === 'string' &&
-  /^https:\/\/cdn\.steamgriddb\.com\/(?:grid|hero)\/[a-z0-9_.-]+\.(?:png|jpe?g|webp)$/i.test(url)
+  /^https:\/\/cdn2?\.steamgriddb\.com\/(?:grid|hero)\/[a-z0-9_.-]+\.(?:png|jpe?g|webp)$/i.test(url)
 const validRef = url => validImage(url) || isScreenMedia(url)
 const state = id => store.get()[id]
 const save = (id,update) => store.change(records => ({...records,[id]:update(records[id] ?? {})}))
@@ -40,10 +40,9 @@ async function ids(query) {
 }
 async function images(gameId, variant) {
   const endpoint = variant === 'wide' ? 'heroes' : 'grids'
-  const dimensions = variant === 'portrait' ? '&dimensions=600x900,342x482,660x930' : ''
-  return (await api(endpoint+'/game/'+gameId+'?types=static&nsfw=false&humor=false&epilepsy=false'+dimensions))
-    .filter(item => validImage(item.url) && (variant === 'wide' ? item.width>item.height : item.height>item.width))
-    .sort((a,b) => (b.score ?? 0)-(a.score ?? 0)).slice(0,6).map(item=>({
+  return (await api(endpoint+'/game/'+gameId+'?types=static&nsfw=false&humor=false&epilepsy=false'))
+    .filter(item => validImage(item.url) && (variant === 'wide' ? item.width>item.height : item.height>=item.width))
+    .sort((a,b) => Number(b.height>b.width)-Number(a.height>a.width)||(b.score ?? 0)-(a.score ?? 0)).slice(0,6).map(item=>({
       url:item.url,thumb:validImage(item.thumb) ? item.thumb : item.url,
     }))
 }
@@ -152,9 +151,18 @@ function queueScreenMedia(reference) {
   return job
 }
 
+async function steamImage(url) {
+  const response=await fetch(url,{redirect:'manual',signal:AbortSignal.timeout(8000)})
+  const target=response.headers.get('location')
+  if (response.status>=300 && response.status<400 && validImage(target)) {
+    await response.body?.cancel()
+    return fetch(target,{redirect:'error',signal:AbortSignal.timeout(8000)})
+  }
+  return response
+}
 export async function serveRemoteArtwork(res,url) {
   const image = isScreenMedia(url) ? await cachedScreenImage(url) :
-    validImage(url) ? await downloadImage(await fetch(url,{redirect:'error',signal:AbortSignal.timeout(8000)})) : undefined
+    validImage(url) ? await downloadImage(await steamImage(url)) : undefined
   if (!image) return false
   res.writeHead(200,{'Content-Type':image.mime,'Content-Length':image.body.length}).end(image.body)
   return true

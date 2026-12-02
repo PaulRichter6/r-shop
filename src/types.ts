@@ -136,6 +136,7 @@ export interface LibraryArtworkResult {
   query:string
   choices:{url:string;thumb:string;title:string}[]
   provider?:LibraryArtworkProvider
+  emptyReason?:'title'|'images'
 }
 export interface LibrarySettings {
   provider:'off'|LibraryArtworkProvider

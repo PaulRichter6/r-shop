@@ -173,6 +173,15 @@ test('Library artwork reuses the device key when the server has no artwork provi
   assert.equal(requests.length,2)
 })
 
+test('Library artwork accepts square covers on the alternate SteamGridDB CDN after an empty server search',async()=>{
+  const service=new SteamGridArtwork(async <T,>(path:string)=>path.includes('autocomplete')
+    ? [{id:42,name:'Test Strategy'}] as T[]
+    : [{url:'https://cdn2.steamgriddb.com/grid/example.webp',width:1024,height:1024}] as T[])
+  const result=await withDeviceArtwork(async()=>({query:'Test Strategy',choices:[]}),
+    ()=>service.search('Test Strategy','portrait'))
+  assert.equal(result.choices[0]?.url,'https://cdn2.steamgriddb.com/grid/example.webp')
+})
+
 test('Archive file browsing searches multiple media types and hides restricted or unsafe files', async () => {
   const requests: URL[] = []
   const fetcher: typeof fetch = async input => {

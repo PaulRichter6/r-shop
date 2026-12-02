@@ -3,18 +3,23 @@ import type { LibraryArtworkResult, LibraryArtworkVariant } from '../types.ts'
 
 interface Match {id:number; name:string}
 interface Grid {url:string; width:number; height:number; score:number}
+const allowedImage = (url:unknown,kind:'grid'|'hero') => typeof url==='string' &&
+  /^https:\/\/cdn2?\.steamgriddb\.com\/(?:grid|hero)\/[a-z0-9_.-]+\.(?:png|jpe?g|webp)$/i.test(url) &&
+  new URL(url).pathname.startsWith('/'+kind+'/')
 
 export async function withDeviceArtwork(
   server:()=>Promise<LibraryArtworkResult>, device:()=>Promise<LibraryArtworkResult | undefined>
 ) {
-  try {return await server()}
+  let result:LibraryArtworkResult
+  try {result=await server()}
   catch (error) {
     if (!(error instanceof Error) || !/^(?:Choose and save a provider|Set up an artwork provider) in Settings/.test(error.message))
       throw error
-    const result=await device()
-    if (result) return result
+    const fallback=await device()
+    if (fallback) return fallback
     throw error
   }
+  return result.choices.length ? result : await device() ?? result
 }
 
 export class SteamGridArtwork {
@@ -39,14 +44,14 @@ export class SteamGridArtwork {
     const choices:LibraryArtworkResult['choices']=[]
     for (const game of [...new Map(matches.map(game=>[game.id,game])).values()].slice(0,3)) {
       const rows=await this.request<Grid>(endpoint+'/game/'+game.id)
-      for (const grid of rows.filter(row=>typeof row.url==='string' && row.url.startsWith('https://cdn.steamgriddb.com/'+kind+'/') &&
-        /^https:\/\/cdn\.steamgriddb\.com\/(?:grid|hero)\/[a-z0-9_.-]+\.(?:png|jpe?g|webp)$/i.test(row.url) &&
-        (variant==='wide' ? row.width>row.height : row.height>row.width))
-        .sort((a,b)=>(b.score || 0)-(a.score || 0)).slice(0,6)) {
+      for (const grid of rows.filter(row=>allowedImage(row.url,kind) &&
+        (variant==='wide' ? row.width>row.height : row.height>=row.width))
+        .sort((a,b)=>Number(b.height>b.width)-Number(a.height>a.width)||(b.score || 0)-(a.score || 0)).slice(0,6)) {
         if (!choices.some(choice=>choice.url===grid.url)) choices.push({url:grid.url,thumb:grid.url,title:game.name})
       }
     }
-    return {query,choices,provider:'steamgriddb'}
+    return {query,choices,provider:'steamgriddb',
+      ...(!choices.length ? {emptyReason:matches.length ? 'images' as const : 'title' as const} : {})}
   }
 
   cover(title:string):Promise<string | undefined> {
@@ -61,8 +66,7 @@ export class SteamGridArtwork {
       const ids = [...new Set(matches.map(match => match.id))]
       if (ids.length !== 1) return undefined
       const covers = await this.request<Grid>('grids/game/' + ids[0])
-      return covers.filter(grid => grid.height > grid.width && typeof grid.url === 'string' &&
-        /^https:\/\/cdn\.steamgriddb\.com\/grid\/[a-z0-9_.-]+\.(?:png|jpe?g|webp)$/i.test(grid.url))
+      return covers.filter(grid => grid.height >= grid.width && allowedImage(grid.url,'grid'))
         .sort((a,b) => Number(b.width === 600 && b.height === 900) - Number(a.width === 600 && a.height === 900) ||
           (b.score || 0) - (a.score || 0))[0]?.url
     }).catch(() => {
